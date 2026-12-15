@@ -128,6 +128,14 @@ for path in (os.path.join(out, "unmarked.svg"), os.path.join(out, "unmarked.png"
 with open(os.path.join(out, "unmarked.svg")) as f:
     assert "<circle" not in f.read()
 assert carbon.to_png(72, mark_valence_errors=False) != carbon.to_png(72)
+# A TS N between a C=N losing its π bond and an N-C gaining one: both partial doubles (#742).
+shift = pz.from_smiles("C=NC")
+shift.set_bond_order(1, 2)
+for bond in (0, 1):
+    shift.set_bond_style(bond, "partial")
+assert shift.formula == "C2H4N" and shift.to_smiles() and "#dc2828" not in shift.to_svg()
+shift.clean()
+assert [b.order for b in shift.bonds] == [2, 2] and [b.style for b in shift.bonds] == ["partial", "partial"]
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)

@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Transition-state rings whose π bonds shift (a C=N losing its π bond while the N–C gains one, both partial doubles) are no longer marked as valence errors, keep their formula and SMILES, and keep their partial doubles through Clean (#742).
 - Python exports take `mark_valence_errors=False` to draw atoms in their own colour instead of red, and turning valence marking off no longer leaves an error ring on unlabelled atoms (#730).
 - Documented the dependency work and browser limitations for a possible WebAssembly preview (#713).
 - Charges and radical dots on labels avoid bonds, and radical ions stay together as one superscript group (#721).

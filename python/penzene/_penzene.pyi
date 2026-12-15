@@ -145,7 +145,7 @@ class Document:
 
     def set_bond_style(self, bond: int, style: str) -> None:
         """
-        Draw a bond as 'none' (plain), 'wedge', 'hash', 'bold', 'dashed', 'wavy', 'interaction' (dotted, not chemistry), 'partial' (forming or breaking in a transition state), 'dative' or 'double-dashed' (two dashed lines). A wedge, hash or wavy bond must be single. (since 2.0)
+        Draw a bond as 'none' (plain), 'wedge', 'hash', 'bold', 'dashed', 'wavy', 'interaction' (dotted, not chemistry), 'partial' (forming or breaking in a transition state), 'dative' or 'double-dashed' (two dashed lines). A wedge, hash or wavy bond must be single. A partial single is a σ bond forming or breaking, counted as half a bond and left out of to_smiles(); a partial double is a π bond forming or breaking (one and a half): draw a C=N losing its π bond and the N-C gaining one both as partial doubles, so N gets no H. (since 2.0)
         """
 
     def add_bracket(self, atoms: Sequence[int], round: bool = False, label: str = '', superscript: str = '') -> int:
@@ -214,7 +214,7 @@ class Document:
 
     def to_smiles(self) -> str:
         """
-        Canonical SMILES ("" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. (since 0.4)
+        Canonical SMILES ("" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. Partial single bonds aren't bonds here, so a transition state gives its reactants as separate molecules. (since 0.4)
         """
 
     def to_molblock(self) -> str:
