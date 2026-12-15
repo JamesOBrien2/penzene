@@ -1612,6 +1612,22 @@ TEST_CASE("a TS ring's shifting π bonds are no valence errors (#742)") {
     imineTs.bonds[0].stereo = BondStereo::Partial;
     CHECK(chem::toSmiles(imineTs) == "C=NC");
 }
+TEST_CASE("Clean lays a transition state's ring out as a ring (#744)") {
+    // S-H...N four-membered TS: MeSH adding to MeN=CHMe, S-H breaking, H...N and C...S forming, C=N losing its π bond.
+    Document ts = *chem::fromSmiles("CS.CN=CC");
+    const int s = 1, n = 3, c = 4, h = ts.addAtom({0, 0}, 1);
+    for (auto [a, b] : {std::pair{s, h}, {h, n}, {c, s}}) ts.bonds.push_back({a, b, 1, BondStereo::Partial});
+    ts.bonds[ts.bondBetween(n, c)].stereo = BondStereo::Partial;
+    const Document clean = chem::clean2D(ts);
+    const std::vector<int> ring{s, h, n, c};
+    for (int k = 0; k < 4; ++k)
+        CHECK(QLineF(clean.atoms[ring[k]].pos, clean.atoms[ring[(k + 1) % 4]].pos).length() == Catch::Approx(kBondLength).epsilon(0.02));
+    CHECK(QLineF(clean.atoms[s].pos, clean.atoms[n].pos).length() == Catch::Approx(kBondLength * std::sqrt(2)).epsilon(0.02));
+    CHECK(clean.bonds.size() == ts.bonds.size());
+    for (const Bond& b : ts.bonds) CHECK(clean.bonds[clean.bondBetween(b.a, b.b)].stereo == b.stereo);
+    CHECK(chem::properties(clean)->formula == chem::properties(ts)->formula);
+    for (const Atom& a : clean.atoms) CHECK((a.charge == 0 && a.radicals == 0));
+}
 TEST_CASE("Clean keeps partial doubles partial (#169)") {
     Document ts = *chem::fromSmiles("C=CC=C");
     for (int bi = 0; bi < int(ts.bonds.size()); ++bi)

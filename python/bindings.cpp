@@ -126,6 +126,21 @@ ExportOptions pythonExportOptions(const Document& d, double margin, const std::o
     return {dpi, color, scale, margin, markValenceErrors};
 }
 
+// A bond style by its set_bond_style name, checked against the bond's order.
+BondStereo bondStyle(const std::string& style, int order) {
+    const auto* name = std::find_if(std::begin(kBondStereoNames), std::end(kBondStereoNames),
+                                    [&](const char* n) { return style == n; });
+    if (name == std::end(kBondStereoNames)) {
+        std::string names;
+        for (const char* n : kBondStereoNames) names += std::string(names.empty() ? "'" : ", '") + n + "'";
+        throw nb::value_error(("unknown bond style: " + style + " (use " + names + ")").c_str());
+    }
+    const auto s = BondStereo(name - std::begin(kBondStereoNames));
+    if ((s == BondStereo::Wedge || s == BondStereo::Hash || s == BondStereo::Wavy) && order != 1)
+        throw nb::value_error(("a " + style + " bond is single").c_str());
+    return s;
+}
+
 std::vector<int> selectedAtoms(Document& d, std::vector<int> atoms) {
     if (atoms.empty())
         for (int i = 0; i < int(d.atoms.size()); ++i) atoms.push_back(i);
@@ -270,13 +285,15 @@ NB_MODULE(_penzene, m) {
             "(R, R1, X, Ar). (since 0.4)")
         .def(
             "add_bond",
-            [](Document& d, int a, int b, int order) {
+            [](Document& d, int a, int b, int order, const std::string& style) {
                 const int n = int(d.atoms.size());
                 if (a < 0 || b < 0 || a >= n || b >= n || a == b) throw nb::index_error("no such atoms");
                 if (order < 1 || order > 4) throw nb::value_error("order must be 1, 2, 3 or 4");
-                edit::link(d, a, b, order);
+                edit::link(d, a, b, order, bondStyle(style, order));
             },
-            "a"_a, "b"_a, "order"_a = 1, "Bond atoms a and b (order 1, 2, 3 or 4). (since 0.4)")
+            "a"_a, "b"_a, "order"_a = 1, "style"_a = "none",
+            "Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style takes it (since 2.1): "
+            "style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)")
         .def(
             "bond_between",
             [](Document& d, int a, int b) -> std::optional<int> {
@@ -370,18 +387,7 @@ NB_MODULE(_penzene, m) {
             "set_bond_style",
             [](Document& d, int bond, const std::string& style) {
                 if (bond < 0 || bond >= int(d.bonds.size())) throw nb::index_error("no such bond");
-                const auto* name = std::find_if(std::begin(kBondStereoNames), std::end(kBondStereoNames),
-                                                [&](const char* n) { return style == n; });
-                if (name == std::end(kBondStereoNames)) {
-                    std::string names;
-                    for (const char* n : kBondStereoNames) names += std::string(names.empty() ? "'" : ", '") + n + "'";
-                    throw nb::value_error(("unknown bond style: " + style + " (use " + names + ")").c_str());
-                }
-                const auto s = BondStereo(name - std::begin(kBondStereoNames));
-                Bond& b = d.bonds[bond];
-                if ((s == BondStereo::Wedge || s == BondStereo::Hash || s == BondStereo::Wavy) && b.order != 1)
-                    throw nb::value_error(("a " + style + " bond is single").c_str());
-                b.stereo = s;
+                d.bonds[bond].stereo = bondStyle(style, d.bonds[bond].order);
             },
             "bond"_a, "style"_a,
             "Draw a bond as 'none' (plain), 'wedge', 'hash', 'bold', 'dashed', 'wavy', 'interaction' "

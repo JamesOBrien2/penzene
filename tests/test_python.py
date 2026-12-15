@@ -198,6 +198,32 @@ ion.style = "RSC"
 assert ion.style_settings["bondLength"] != 14.4 and ion.style_settings["scriptScale"] == 0.7
 ion.style_settings = {"circledCharges": True}
 assert json.loads(ion.to_json())["circledCharges"] is True
+# Transition-state rings in a few calls, no stand-in atoms or JSON (#744).
+def ring_sides(d, ring):
+    return [((d.atoms[a].x - d.atoms[b].x) ** 2 + (d.atoms[a].y - d.atoms[b].y) ** 2) ** 0.5
+            for a, b in zip(ring, ring[1:] + ring[:1])]
+four = pz.from_smiles("CS.CN=Cc1ccccc1")  # MeSH adding across PhCH=NMe: S-C/S-H...N
+h = four.add_atom("H")
+four.add_bond(1, h, style="partial"), four.add_bond(h, 3, style="partial"), four.add_bond(4, 1, style="partial")
+four.set_bond_style(four.bond_between(3, 4), "partial")
+four.clean()
+assert all(abs(side - 14.4) < 0.3 for side in ring_sides(four, [1, h, 3, 4]))
+six = pz.from_smiles("CS.CC(=O)N=CC")  # S-H...O=C-N=C
+h = six.add_atom("H")
+six.add_bond(1, h, style="partial"), six.add_bond(h, 4, style="partial"), six.add_bond(6, 1, style="partial")
+for a, b in ((4, 3), (3, 5), (5, 6)):
+    six.set_bond_order(six.bond_between(a, b), 2), six.set_bond_style(six.bond_between(a, b), "partial")
+six.clean()
+assert all(abs(side - 14.4) < 0.3 for side in ring_sides(six, [1, h, 4, 3, 5, 6]))
+for ts in (four, six):
+    assert all(a.charge == 0 and a.radicals == 0 for a in ts.atoms) and "#dc2828" not in ts.to_svg()
+assert six.formula == "C5H11NOS" and four.formula == "C9H13NS"
+try:
+    four.add_bond(0, 2, order=2, style="wedge")
+except ValueError:
+    pass
+else:
+    raise AssertionError("a wedge must be single")
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)

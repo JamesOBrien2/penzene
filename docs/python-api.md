@@ -50,9 +50,9 @@ Add an arrow from (x0, y0) to (x1, y1) in points: reaction, resonance, equilibri
 
 Add an atom: an element, an abbreviation (OMe, Boc…) or a SMILES fragment. Returns its index. With generic=True (since 2.0), any other text is a generic atom as the app takes a typed label (R, R1, X, Ar). (since 0.4)
 
-### `add_bond(self, a: int, b: int, order: int = 1) -> None`
+### `add_bond(self, a: int, b: int, order: int = 1, style: str = 'none') -> None`
 
-Bond atoms a and b (order 1, 2, 3 or 4). (since 0.4)
+Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style takes it (since 2.1): style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)
 
 ### `add_bracket(self, atoms: collections.abc.Sequence[int], round: bool = False, label: str = '', superscript: str = '') -> int`
 
