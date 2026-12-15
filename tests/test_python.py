@@ -29,8 +29,9 @@ assert len(doc.atoms) == 13 and doc.atoms[0].symbol == "C"
 before = doc.to_json()
 for obj, fields in (
     (doc.atoms[0], dict(symbol="set_label", x="set_position", y="set_position", charge="set_charge",
-                        isotope="Document", label="set_label", radicals="set_radicals", partial="set_partial")),
-    (doc.bonds[0], dict(a="add_bond", b="add_bond", order="set_bond_order", style="set_bond_style")),
+                        isotope="Document", label="set_label", radicals="set_radicals", partial="set_partial",
+                        color="set_color")),
+    (doc.bonds[0], dict(a="add_bond", b="add_bond", order="set_bond_order", style="set_bond_style", color="set_color")),
 ):
     for field, hint in fields.items():
         original = getattr(obj, field)
@@ -143,6 +144,36 @@ def text_bottom(text):
     return label.bounds()[3]
 assert abs(text_bottom("TS1-4mr") - text_bottom("TS-mr")) < 0.05
 assert text_bottom("H2O") > text_bottom("HO") + 1
+# Atom and bond colours and ring fills (#731): an atom's colour covers its charge; a fill keeps ring order.
+cation = pz.from_smiles("C1=CC=C[CH+]1")
+plus = next(i for i, a in enumerate(cation.atoms) if a.charge)
+assert cation.atoms[plus].color is None and "#e69f00" not in cation.to_svg()
+cation.set_color([plus], "#e69f00", bonds=[0])
+assert cation.atoms[plus].color == "#e69f00" and cation.bonds[0].color == "#e69f00" and cation.bonds[1].color is None
+assert "#e69f00" in cation.to_svg()
+assert json.loads(cation.to_json())["atoms"][plus]["color"] == "#e69f00"
+cation.set_color([plus], None, bonds=[0])
+assert cation.atoms[plus].color is None and cation.bonds[0].color is None
+cation.set_color([0], "#800072b2")
+assert cation.atoms[0].color == "#800072b2"  # alpha kept
+assert cation.add_fill([4, 2, 0, 3, 1], "#4de69f00") == 0
+fill = json.loads(cation.to_json())["fills"]
+assert fill[0]["color"] == "#4de69f00" and len(fill) == 1
+assert all(cation.bond_between(fill[0]["atoms"][k], fill[0]["atoms"][k - 1]) is not None for k in range(5))
+svg = cation.to_svg()
+assert 'fill="#e69f00" fill-opacity="0.30' in svg and svg.find("#e69f00") < svg.find("<polyline")  # under the bonds
+assert cation.add_fill([0, 1, 2, 3, 4], "#4d0072b2") == 0 and len(json.loads(cation.to_json())["fills"]) == 1
+assert pz.from_json(cation.to_json()).to_json() == cation.to_json()
+for bad, error in ((lambda: cation.set_color([0], "nope"), ValueError), (lambda: cation.set_color([99], "red"), IndexError),
+                   (lambda: cation.set_color([], "red", bonds=[99]), IndexError),
+                   (lambda: cation.add_fill([0, 1], "red"), ValueError), (lambda: cation.add_fill([0, 1, 1], "red"), ValueError),
+                   (lambda: cation.add_fill([0, 1, 99], "red"), IndexError), (lambda: cation.add_fill([0, 1, 2], "nope"), ValueError)):
+    try:
+        bad()
+    except error:
+        pass
+    else:
+        raise AssertionError("invalid colour or fill accepted")
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)

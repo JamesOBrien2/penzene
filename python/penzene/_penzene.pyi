@@ -48,6 +48,12 @@ class Atom:
     def partial(self) -> int:
         """Partial charge mark: 1 for δ+, -1 for δ−, 0 for none (since 2.0)"""
 
+    @property
+    def color(self) -> str | None:
+        """
+        Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color (since 2.1)
+        """
+
     def __repr__(self) -> str: ...
 
 class Bond:
@@ -71,6 +77,12 @@ class Bond:
     def style(self) -> str:
         """
         How it's drawn, as set_bond_style takes it: 'none', 'wedge', 'partial'… (since 2.0)
+        """
+
+    @property
+    def color(self) -> str | None:
+        """
+        Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color (since 2.1)
         """
 
     def __repr__(self) -> str: ...
@@ -141,6 +153,16 @@ class Document:
     def show_symbol(self, atom: int, shown: bool = True) -> None:
         """
         Draw an atom's element symbol even where skeletal style leaves it out (the C of R-N≡C), or (shown=False) hide it again. Its chemistry doesn't change. (since 2.0)
+        """
+
+    def set_color(self, atoms: Sequence[int], color: str | None, bonds: Sequence[int] = []) -> None:
+        """
+        Colour atoms and bonds, as a name ("red") or hex ("#e69f00", "#80e69f00" with alpha); None gives them back the ink. An atom's colour covers its label, charge, radical dots and marks, not its bonds: list those in bonds. (since 2.1)
+        """
+
+    def add_fill(self, atoms: Sequence[int], color: str) -> int:
+        """
+        Shade a ring under its bonds, as the app's ring fill: its atoms (a ring's are put in ring order; otherwise they are the polygon's corners in the order given) and a colour name or hex, usually with alpha ("#4de69f00"). Filling the same atoms again recolours that fill. Returns its index. (since 2.1)
         """
 
     def set_bond_style(self, bond: int, style: str) -> None:

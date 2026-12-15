@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Python can colour atoms and bonds with `set_color` and shade rings with `add_fill`; `Atom.color` and `Bond.color` read them back (#731).
 - Text subscripts only the counts of formulas (H₂O, Et₃N, B₂pin₂), so calculation labels such as TS1-4mr, INT2 and E2 keep their digits on the baseline (#743).
 - Transition-state rings whose π bonds shift (a C=N losing its π bond while the N–C gains one, both partial doubles) are no longer marked as valence errors, keep their formula and SMILES, and keep their partial doubles through Clean (#742).
 - Python exports take `mark_valence_errors=False` to draw atoms in their own colour instead of red, and turning valence marking off no longer leaves an error ring on unlabelled atoms (#730).

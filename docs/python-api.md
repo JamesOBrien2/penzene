@@ -58,6 +58,10 @@ Bond atoms a and b (order 1, 2, 3 or 4). (since 0.4)
 
 Brackets around atoms, square or round, with a subscript label at the bottom right (n) and a superscript at the top right (‡, •+). Returns its index. (since 2.0)
 
+### `add_fill(self, atoms: collections.abc.Sequence[int], color: str) -> int`
+
+Shade a ring under its bonds, as the app's ring fill: its atoms (a ring's are put in ring order; otherwise they are the polygon's corners in the order given) and a colour name or hex, usually with alpha ("#4de69f00"). Filling the same atoms again recolours that fill. Returns its index. (since 2.1)
+
 ### `add_text(self, x: float, y: float, text: str) -> int`
 
 Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O, Et3N), labels such as TS1-4mr or INT2 don't. Returns its index. (since 2.0)
@@ -142,6 +146,10 @@ Draw a bond as 'none' (plain), 'wedge', 'hash', 'bold', 'dashed', 'wavy', 'inter
 
 Set an atom's formal charge, -8 to 8. (since 2.0)
 
+### `set_color(self, atoms: collections.abc.Sequence[int], color: str | None, bonds: collections.abc.Sequence[int] = []) -> None`
+
+Colour atoms and bonds, as a name ("red") or hex ("#e69f00", "#80e69f00" with alpha); None gives them back the ink. An atom's colour covers its label, charge, radical dots and marks, not its bonds: list those in bonds. (since 2.1)
+
 ### `set_label(self, atom: int, label: str, generic: bool = False) -> None`
 
 Relabel an atom, as add_atom takes a label: an element ("C" undoes a label; show_symbol shows it), an abbreviation or a SMILES fragment (drawn out from it, its new atoms added at the end), or with generic=True any other text (R, X). (since 2.0)
@@ -207,6 +215,10 @@ An atom of a Document (read-only; edit through Document: set_label, remove_atoms
 
 Formal charge (since 0.4)
 
+### `Atom.color`
+
+Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color (since 2.1)
+
 ### `Atom.isotope`
 
 Mass number (13 for carbon-13, 2 for deuterium); 0 for natural abundance (since 1.3)
@@ -247,6 +259,10 @@ Index of the first atom (a wedge starts here) (since 0.4)
 ### `Bond.b`
 
 Index of the second atom (since 0.4)
+
+### `Bond.color`
+
+Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color (since 2.1)
 
 ### `Bond.order`
 
