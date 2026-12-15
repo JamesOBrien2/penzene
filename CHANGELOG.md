@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Clean lays out a transition state's ring through its partial bonds, and Python's `add_bond` takes `style="partial"`, so an S–H···N or S–H···O=C ring needs no stand-in atoms (#744).
 - Python's `Document.style_settings` returns the current style's measurements and takes a partial dict, so one setting such as `scriptScale` can change without writing a full style (#732).
 - Python can colour atoms and bonds with `set_color` and shade rings with `add_fill`; `Atom.color` and `Bond.color` read them back (#731).
 - Text subscripts only the counts of formulas (H₂O, Et₃N, B₂pin₂), so calculation labels such as TS1-4mr, INT2 and E2 keep their digits on the baseline (#743).

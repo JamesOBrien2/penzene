@@ -2762,15 +2762,33 @@ std::string toInchiKey(const Document& doc) {
 static Document cleanFragment(const Document& doc) {
     // Abbreviations stay single nodes, as in ChemDraw: expanding a ring onto a
     // crowded atom squeezes the depictor's layout (#85).
-    auto mol = drawingMol(doc, false);
-    perceive(*mol, false);  // keeps the drawn Kekulé form (#322)
-    for (const auto& b : doc.bonds)
-        if (b.stereo == BondStereo::Interaction && (isMetal(doc.atoms[b.a].z) || isMetal(doc.atoms[b.b].z))) {
-            const int metal = isMetal(doc.atoms[b.a].z) ? b.a : b.b, donor = metal == b.a ? b.b : b.a;
-            mol->addBond(donor, metal, RDKit::Bond::DATIVE);
-        }
-    mol->updatePropertyCache(false);
-    layout(*mol, &doc);
+    auto molecule = [](const Document& d) {
+        auto mol = drawingMol(d, false);
+        perceive(*mol, false);  // keeps the drawn Kekulé form (#322)
+        for (const auto& b : d.bonds)
+            if (b.stereo == BondStereo::Interaction && (isMetal(d.atoms[b.a].z) || isMetal(d.atoms[b.b].z))) {
+                const int metal = isMetal(d.atoms[b.a].z) ? b.a : b.b, donor = metal == b.a ? b.b : b.a;
+                mol->addBond(donor, metal, RDKit::Bond::DATIVE);
+            }
+        mol->updatePropertyCache(false);
+        return mol;
+    };
+    auto mol = molecule(doc);
+    // A transition state's partial bonds (S-H...N, C...S) aren't all bonds of the molecule, but its ring
+    // is laid out as one: from the drawing with them plain, the molecule keeping its own chemistry (#744).
+    Document plain = doc;
+    for (auto& b : plain.bonds)
+        if (b.stereo == BondStereo::Partial) b.stereo = BondStereo::None;
+    if (plain == doc) {
+        layout(*mol, &doc);
+    } else {
+        auto shape = molecule(plain);
+        layout(*shape, &plain);
+        auto* conf = new RDKit::Conformer(shape->getConformer());
+        mol->clearConformers();
+        mol->addConformer(conf, true);
+        if (double scale = 0; shape->getPropIfPresent("_penzeneLayoutScale", scale)) mol->setProp("_penzeneLayoutScale", scale);
+    }
     RDKit::Chirality::wedgeMolBonds(*mol, &mol->getConformer());
     Document out = fromRDKit(*mol);
 

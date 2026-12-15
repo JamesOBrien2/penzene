@@ -29,6 +29,13 @@ d.remove_atoms([7, 8])           # indices from before the call; later atoms mov
 # Highlight: an atom's colour covers its label, charge and radical dots; bonds are listed apart
 d.set_color([2], "#e69f00", bonds=[d.bond_between(1, 2)])
 d.add_fill([0, 1, 2, 3, 4, 5], "#4de69f00")  # shade a ring under its bonds (alpha first)
+
+# A transition state: reactants from SMILES, the ring closed with partial bonds, then clean()
+ts = pz.from_smiles("CS.CN=Cc1ccccc1")        # MeSH + PhCH=NMe
+h = ts.add_atom("H")
+ts.add_bond(1, h, style="partial"); ts.add_bond(h, 3, style="partial"); ts.add_bond(4, 1, style="partial")
+ts.set_bond_style(ts.bond_between(3, 4), "partial")  # C=N losing its π bond
+ts.clean()                                     # an even four-membered ring
 ```
 
 Also: `pz.read(path)` for `.penz`, MOL, ChemDraw `.cdxml`/`.cdx` and more; `to_smiles()`, `to_molblock()`, `to_inchi()`, `to_inchikey()`, `to_svg()`, `to_png(dpi)`; `doc.style = "RSC"` (or `"ACS 1996"`, `"JDP"`), and one measurement at a time with `doc.style_settings = {"scriptScale": 1.2}`; abbreviations such as `add_atom("Boc")`.
