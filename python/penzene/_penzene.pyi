@@ -155,7 +155,7 @@ class Document:
 
     def add_text(self, x: float, y: float, text: str) -> int:
         """
-        Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O). Returns its index. (since 2.0)
+        Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O, Et3N), labels such as TS1-4mr or INT2 don't. Returns its index. (since 2.0)
         """
 
     def add_arrow(self, x0: float, y0: float, x1: float, y1: float, kind: str = 'reaction', text_above: str = '', text_below: str = '') -> int:

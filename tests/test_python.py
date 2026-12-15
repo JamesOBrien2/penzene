@@ -136,6 +136,13 @@ for bond in (0, 1):
 assert shift.formula == "C2H4N" and shift.to_smiles() and "#dc2828" not in shift.to_svg()
 shift.clean()
 assert [b.order for b in shift.bonds] == [2, 2] and [b.style for b in shift.bonds] == ["partial", "partial"]
+# Calculation labels aren't formulas (#743): TS1-4mr's 1 sits on the baseline like TS's letters; H2O's 2 doesn't.
+def text_bottom(text):
+    label = pz.Document()
+    label.add_text(0, 0, text)
+    return label.bounds()[3]
+assert abs(text_bottom("TS1-4mr") - text_bottom("TS-mr")) < 0.05
+assert text_bottom("H2O") > text_bottom("HO") + 1
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)

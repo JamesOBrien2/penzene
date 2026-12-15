@@ -60,7 +60,7 @@ Brackets around atoms, square or round, with a subscript label at the bottom rig
 
 ### `add_text(self, x: float, y: float, text: str) -> int`
 
-Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O). Returns its index. (since 2.0)
+Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O, Et3N), labels such as TS1-4mr or INT2 don't. Returns its index. (since 2.0)
 
 ### `Document.atoms`
 

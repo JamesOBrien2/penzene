@@ -844,16 +844,44 @@ static void drawArrow(QPainter& p, const Arrow& a, const DrawingStyle& st) {
     if (a.kind == ArrowKind::Resonance) drawHead(p, a.from, startDir, 0, a.head);
 }
 
-// Formula-style text, as chemists type it (and mhchem reads it): digits after a letter or
-// bracket are counts (H2O); a + or - ending a formula is its charge (NH4+, OH-), with the
+// Whether letters before a count read as a formula's parts: elements (and D), groups chemists
+// write in formulas (Me, Ph, TMS, pin, with an n/i/s/t prefix: tBu) and generic R, X, L, M.
+// TS, INT, E and Step don't, so TS1, INT2 and E2 keep their digits on the baseline (#743).
+static bool formulaLetters(const QString& run) {
+    static const QSet<QString> parts = [] {
+        QSet<QString> set{"D", "R", "X", "Y", "Z", "L", "M", "Nu", "Hal", "Me", "Et", "Pr", "Bu", "Ph", "Bn",
+                          "Bz", "Ac", "Ts", "Ms", "Tf", "Ns", "Nf", "Cy", "Cp", "Py", "py", "Ar", "Tol", "Mes", "Piv",
+                          "Boc", "Cbz", "Fmoc", "Troc", "TMS", "TES", "TBS", "TIPS", "TBDPS", "PMB", "MOM", "SEM",
+                          "THP", "THF", "pin", "dba", "cod", "nbd", "acac", "dppf", "dppe", "bpy", "phen", "d"};
+        for (int z = 1; z <= 118; ++z) set.insert(QString::fromStdString(chem::symbol(z)));
+        return set;
+    }();
+    std::vector<bool> reach(run.size() + 1);  // reach[k]: the first k letters split into parts
+    reach[0] = true;
+    if (run.size() > 1 && QStringLiteral("nist").contains(run[0]) && run[1].isUpper()) reach[1] = true;
+    for (qsizetype k = 0; k < run.size(); ++k)
+        for (qsizetype len = 1; reach[k] && k + len <= run.size() && len <= 5; ++len)
+            if (parts.contains(run.mid(k, len))) reach[k + len] = true;
+    return reach.back();
+}
+
+// Formula-style text, as chemists type it (and mhchem reads it): digits after a formula's letters
+// or a bracket are counts (H2O); a + or - ending a formula is its charge (NH4+, OH-), with the
 // digits before it too for one element or a bracket (Cu2+, [Fe(CN)6]3-). ^ marks a charge
 // outright where it would be ambiguous (SO4^2-); the ^ isn't drawn.
 std::vector<Script> scripts(const QString& s, bool rGroupSuperscript) {
     const int n = int(s.size());
     std::vector<Script> out(n, Script::Base);
-    for (int i = 1; i < n; ++i)
-        if (s[i].isDigit() && (s[i - 1].isLetter() || s[i - 1] == ')' || s[i - 1] == ']' || out[i - 1] == Script::Sub))
+    for (int i = 1; i < n; ++i) {
+        if (!s[i].isDigit()) continue;
+        if (s[i - 1] == ')' || s[i - 1] == ']' || out[i - 1] == Script::Sub) {
             out[i] = Script::Sub;
+        } else if (s[i - 1].isLetter()) {
+            int w = i - 1;
+            while (w > 0 && s[w - 1].isLetter()) --w;
+            if (formulaLetters(s.mid(w, i - w))) out[i] = Script::Sub;
+        }
+    }
     if (rGroupSuperscript) {
         static const QRegularExpression groups("\\bR([0-9]+)\\b");
         auto matches = groups.globalMatch(s);

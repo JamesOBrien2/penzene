@@ -320,7 +320,8 @@ NB_MODULE(_penzene, m) {
                 return int(d.texts.size()) - 1;
             },
             "x"_a, "y"_a, "text"_a,
-            "Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O). "
+            "Add free text, (x, y) the left end of its first baseline; formulas get subscripts (H2O, Et3N), labels "
+            "such as TS1-4mr or INT2 don't. "
             "Returns its index. (since 2.0)")
         .def(
             "add_arrow",

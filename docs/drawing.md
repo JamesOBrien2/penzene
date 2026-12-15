@@ -189,7 +189,8 @@ are saved in `.penz` and in ChemDraw files.
   it deeper, shallower or bow the other way. Format → Arrowhead Size sets the heads of the selected arrows.
 - Text: formulas get subscripts automatically (H2O → H₂O), and a charge at the end of a formula
   is set as a superscript (NH4+ → NH₄⁺, Cu2+ → Cu²⁺, [Fe(CN)6]3- → [Fe(CN)₆]³⁻). Where the digits
-  could be either, mark the charge with ^: SO4^2- → SO₄²⁻.
+  could be either, mark the charge with ^: SO4^2- → SO₄²⁻. Labels that aren't formulas, such as
+  TS1-4mr, INT2 or E2, keep their digits on the baseline.
 - Lines (solid or dashed), boxes, rounded boxes and ellipses for grouping; Shift draws a square or
   circle. Right-click a box or ellipse and choose **Filled** to fill it with its colour.
 - Orbitals, in **Shapes**: s, p, lobe and hybrid, each outlined, shaded or with a gradient. Click

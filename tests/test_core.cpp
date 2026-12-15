@@ -3779,6 +3779,23 @@ TEST_CASE("portable styles retain advanced typography, layout and legacy default
     CHECK(scripts("H2O", true)[1] == Script::Sub);
 }
 
+TEST_CASE("calculation labels keep their digits on the baseline; formulas still count (#743)") {
+    auto subscripted = [](const QString& text) {
+        QString out;
+        const auto sc = scripts(text);
+        for (int i = 0; i < text.size(); ++i)
+            if (sc[i] == Script::Sub) out += text[i];
+        return out;
+    };
+    for (const char* label : {"TS1-4mr", "INT1-zw", "TS2-taut", "TS1", "INT2", "Int3", "E2", "E1cb", "Step 2", "Fig1"})
+        CHECK(subscripted(label).isEmpty());
+    for (auto [formula, counts] : {std::pair{"H2O", "2"}, {"CH2Cl2", "22"}, {"Et3N", "3"}, {"Pd(PPh3)4", "34"},
+                                   {"tBu3P", "3"}, {"iPr2NEt", "2"}, {"B2pin2", "22"}, {"TMSCF3", "3"}, {"DMSO-d6", "6"},
+                                   {"Pd2(dba)3", "23"}, {"R2NH", "2"}, {"Cs2CO3", "23"}, {"CD2Cl2", "22"}, {"Boc2O", "2"},
+                                   {"Fe2(SO4)3", "243"}, {"H2O/THF 10:1", "2"}})
+        CHECK(subscripted(formula) == counts);
+}
+
 TEST_CASE("fractional label sizes and independent caption sizes survive physical scaling") {
     auto style = drawingStyle("RSC");
     style.fontSize = 8.1;
