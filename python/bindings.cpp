@@ -98,15 +98,23 @@ void requireFinite(double value) {
     if (!std::isfinite(value)) throw nb::value_error("coordinates and angles must be finite");
 }
 
+// A colour name or hex string (#rrggbb, or #aarrggbb with alpha), as .penz files save them.
+QColor parseColor(const std::string& text, const char* what) {
+    const QColor color(qs(text));
+    if (!color.isValid()) throw nb::value_error((std::string(what) + " a colour name or hex string").c_str());
+    return color;
+}
+
+std::optional<std::string> colorName(const QColor& c) {
+    if (!c.isValid()) return std::nullopt;
+    return c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toStdString();
+}
+
 ExportOptions pythonExportOptions(const Document& d, double margin, const std::optional<std::string>& background,
                                   double scale, bool markValenceErrors, double dpi = 300) {
     for (double value : {margin, scale, dpi}) requireFinite(value);
     if (margin < 0 || scale <= 0 || dpi <= 0) throw nb::value_error("margin must be non-negative; scale and dpi must be positive");
-    QColor color = Qt::transparent;
-    if (background) {
-        color = QColor(qs(*background));
-        if (!color.isValid()) throw nb::value_error("background must be None or a colour name or hex string");
-    }
+    const QColor color = background ? parseColor(*background, "background must be None or") : QColor(Qt::transparent);
     const double s = exportScale(d) * scale;
     const QRectF page = pageRect(d);
     const QSizeF size = page.isEmpty() ? outputBounds(d).size() * s + QSizeF(2 * margin, 2 * margin) : page.size() * s;
@@ -151,7 +159,8 @@ NB_MODULE(_penzene, m) {
                 {"label", "use Document.set_label(atom, label)"},
                 {"charge", "use Document.set_charge(atom, charge)"},
                 {"radicals", "use Document.set_radicals(atom, radicals)"},
-                {"partial", "use Document.set_partial(atom, partial)"}};
+                {"partial", "use Document.set_partial(atom, partial)"},
+                {"color", "use Document.set_color(atoms, color)"}};
             auto hint = hints.find(field);
             readOnly("Atom", field, hint == hints.end() ? "edit through Document; atoms are snapshots" : hint->second);
         }, "name"_a, "value"_a.none())
@@ -164,12 +173,16 @@ NB_MODULE(_penzene, m) {
                      "The label drawn instead of the element (Boc, OMe, R, or its own symbol when shown); \"\" for none (since 2.0)")
         .def_ro("radicals", &Atom::radicals, "Radical electrons, 0 to 2 (since 2.0)")
         .def_ro("partial", &Atom::partial, "Partial charge mark: 1 for δ+, -1 for δ−, 0 for none (since 2.0)")
+        .def_prop_ro("color", [](const Atom& a) { return colorName(a.color); },
+                     "Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color "
+                     "(since 2.1)")
         .def("__repr__", [](const Atom& a) { return "<Atom " + symbol(a) + ">"; });
 
     nb::class_<Bond>(m, "Bond", "A bond of a Document (read-only). (since 0.4)")
         .def("__setattr__", [](const Bond&, const std::string& field, nb::handle) {
             const char* hint = field == "order" ? "use Document.set_bond_order(bond, order)"
                              : field == "style" ? "use Document.set_bond_style(bond, style)"
+                             : field == "color" ? "use Document.set_color(atoms, color, bonds)"
                                                 : "use Document.add_bond(a, b) to connect atoms";
             readOnly("Bond", field, hint);
         }, "name"_a, "value"_a.none())
@@ -178,6 +191,9 @@ NB_MODULE(_penzene, m) {
         .def_ro("order", &Bond::order, "1, 2, 3 or 4 (since 0.4)")
         .def_prop_ro("style", [](const Bond& b) { return std::string(kBondStereoNames[int(b.stereo)]); },
                      "How it's drawn, as set_bond_style takes it: 'none', 'wedge', 'partial'… (since 2.0)")
+        .def_prop_ro("color", [](const Bond& b) { return colorName(b.color); },
+                     "Its colour as hex (#rrggbb, #aarrggbb with alpha), or None for the ink; set with Document.set_color "
+                     "(since 2.1)")
         .def("__repr__", [](const Bond& b) {
             return "<Bond " + std::to_string(b.a) + "-" + std::to_string(b.b) + " order " + std::to_string(b.order) + ">";
         });
@@ -275,6 +291,41 @@ NB_MODULE(_penzene, m) {
             "atom"_a, "shown"_a = true,
             "Draw an atom's element symbol even where skeletal style leaves it out (the C of R-N≡C), or "
             "(shown=False) hide it again. Its chemistry doesn't change. (since 2.0)")
+        .def(
+            "set_color",
+            [](Document& d, std::vector<int> atoms, std::optional<std::string> color, std::vector<int> bonds) {
+                const QColor c = color ? parseColor(*color, "color must be None or") : QColor();
+                for (int i : atoms) atomAt(d, i);
+                for (int i : bonds)
+                    if (i < 0 || i >= int(d.bonds.size())) throw nb::index_error("no such bond");
+                for (int i : atoms) d.atoms[i].color = c;
+                for (int i : bonds) d.bonds[i].color = c;
+            },
+            "atoms"_a, "color"_a.none(), "bonds"_a = std::vector<int>{},
+            "Colour atoms and bonds, as a name (\"red\") or hex (\"#e69f00\", \"#80e69f00\" with alpha); None "
+            "gives them back the ink. An atom's colour covers its label, charge, radical dots and marks, not "
+            "its bonds: list those in bonds. (since 2.1)")
+        .def(
+            "add_fill",
+            [](Document& d, std::vector<int> atoms, const std::string& color) {
+                const QColor c = parseColor(color, "color must be");
+                for (int i : atoms) atomAt(d, i);
+                std::vector<int> set = atoms;
+                std::sort(set.begin(), set.end());
+                if (std::adjacent_find(set.begin(), set.end()) != set.end() || set.size() < 3)
+                    throw nb::value_error("a fill needs at least three different atoms");
+                auto sorted = [](std::vector<int> v) { return std::sort(v.begin(), v.end()), v; };
+                for (const auto& ring : chem::rings(d))  // a ring's own order, however its atoms were listed
+                    if (sorted(ring) == set) atoms = ring;
+                for (size_t i = 0; i < d.fills.size(); ++i)
+                    if (sorted(d.fills[i].atoms) == set) return d.fills[i] = {atoms, c}, int(i);
+                d.fills.push_back({atoms, c});
+                return int(d.fills.size()) - 1;
+            },
+            "atoms"_a, "color"_a,
+            "Shade a ring under its bonds, as the app's ring fill: its atoms (a ring's are put in ring order; "
+            "otherwise they are the polygon's corners in the order given) and a colour name or hex, usually "
+            "with alpha (\"#4de69f00\"). Filling the same atoms again recolours that fill. Returns its index. (since 2.1)")
         .def(
             "set_bond_style",
             [](Document& d, int bond, const std::string& style) {
