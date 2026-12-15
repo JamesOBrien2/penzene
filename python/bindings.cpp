@@ -5,6 +5,7 @@
 #include "Styles.h"
 
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QGuiApplication>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -143,6 +144,18 @@ void transformAtoms(Document& d, const std::vector<int>& atoms, const QTransform
     d = std::move(next);
 }
 
+// The style a document is drawn in, as a snapshot in points: its own embedded one as saved, or its
+// named style with any label size the document sets (a ChemDraw file's) folded in.
+StyleSettings currentStyle(const Document& d) {
+    return d.styleSettings && d.labelRatio == 0 ? *d.styleSettings : styleSettings(documentStyle(d));
+}
+
+QJsonObject styleFields(const StyleSettings& s) {
+    QJsonObject o = styleToJson(s);
+    o.remove("format"), o.remove("version");
+    return o;
+}
+
 }  // namespace
 
 NB_MODULE(_penzene, m) {
@@ -214,6 +227,33 @@ NB_MODULE(_penzene, m) {
                 applyDrawingStyle(d, qs(name));
             },
             "Drawing style name, from drawing_styles(); includes saved user styles (since 0.4)")
+        .def_prop_rw(
+            "style_settings",
+            [](const Document& d) {
+                const QByteArray json = QJsonDocument(styleFields(currentStyle(d))).toJson(QJsonDocument::Compact);
+                return nb::module_::import_("json").attr("loads")(nb::str(json.constData(), json.size()));
+            },
+            [](Document& d, const nb::dict& changes) {
+                const std::string text = nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(changes));
+                const QJsonObject partial = QJsonDocument::fromJson(QByteArray::fromStdString(text)).object();
+                StyleSettings all = currentStyle(d);
+                all.circledCharges = all.aromaticCircles = false;  // so every optional key is known
+                const QJsonObject known = styleFields(all);
+                QJsonObject merged = styleFields(currentStyle(d));
+                for (auto it = partial.begin(); it != partial.end(); ++it) {
+                    if (!known.contains(it.key()))
+                        throw nb::key_error(("not a style setting: " + it.key().toStdString()).c_str());
+                    merged[it.key()] = it.value();
+                }
+                merged["format"] = "penzene-drawing-style", merged["version"] = 1;
+                const auto settings = styleFromJson(merged);
+                if (!settings) throw nb::value_error("style settings out of range or of the wrong type");
+                applyStyleSettings(d, *settings);
+            },
+            "The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, "
+            "scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it "
+            "names, kept with the drawing: doc.style_settings = {\"scriptScale\": 1.2}. An unknown key raises "
+            "KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)")
         .def(
             "add_atom",
             [](Document& d, const std::string& label, double x, double y, bool generic) {

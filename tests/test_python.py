@@ -174,6 +174,30 @@ for bad, error in ((lambda: cation.set_color([0], "nope"), ValueError), (lambda:
         pass
     else:
         raise AssertionError("invalid colour or fill accepted")
+# One style setting at a time (#732): the current style's snapshot, a partial update merged onto it.
+ion = pz.from_smiles("C[N+](C)(C)C")
+settings = ion.style_settings
+assert settings["bondLength"] == 14.4 and settings["scriptScale"] == 0.7 and settings["name"] == "ACS 1996"
+small = ion.bounds([1])
+ion.style_settings = {"scriptScale": 1.2}
+changed = ion.style_settings
+assert changed == dict(settings, scriptScale=1.2)  # nothing else moves
+assert ion.bounds([1])[2] - ion.bounds([1])[0] > small[2] - small[0]  # the + is drawn larger
+assert json.loads(ion.to_json())["styleSettings"]["scriptScale"] == 1.2
+assert pz.from_json(ion.to_json()).style_settings == changed
+for bad, error in (({"scriptscale": 1.0}, KeyError), ({"scriptScale": 99}, ValueError),
+                   ({"bondLength": "long"}, ValueError), ({"italic": 1}, ValueError)):
+    try:
+        ion.style_settings = bad
+    except error:
+        pass
+    else:
+        raise AssertionError(f"invalid style setting accepted: {bad}")
+assert ion.style_settings == changed
+ion.style = "RSC"
+assert ion.style_settings["bondLength"] != 14.4 and ion.style_settings["scriptScale"] == 0.7
+ion.style_settings = {"circledCharges": True}
+assert json.loads(ion.to_json())["circledCharges"] is True
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)

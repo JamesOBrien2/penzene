@@ -114,6 +114,15 @@ class Document:
     @style.setter
     def style(self, arg: str, /) -> None: ...
 
+    @property
+    def style_settings(self) -> object:
+        """
+        The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it names, kept with the drawing: doc.style_settings = {"scriptScale": 1.2}. An unknown key raises KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)
+        """
+
+    @style_settings.setter
+    def style_settings(self, arg: dict, /) -> None: ...
+
     def add_atom(self, label: str = 'C', x: float = 0.0, y: float = 0.0, generic: bool = False) -> int:
         """
         Add an atom: an element, an abbreviation (OMe, Boc…) or a SMILES fragment. Returns its index. With generic=True (since 2.0), any other text is a generic atom as the app takes a typed label (R, R1, X, Ar). (since 0.4)

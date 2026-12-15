@@ -12,4 +12,6 @@ std::vector<StyleSettings> userDrawingStyles();
 bool saveDrawingStyle(const StyleSettings& settings, const QString& replacing = {});
 bool deleteDrawingStyle(const QString& name);
 bool applyDrawingStyle(Document& doc, const QString& name);
+// Embeds a snapshot as the document's style, with the document choices it carries.
+void applyStyleSettings(Document& doc, const StyleSettings& settings);
 const std::vector<DrawingStyle>& builtInDrawingStyles();
