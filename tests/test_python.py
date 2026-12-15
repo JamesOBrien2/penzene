@@ -109,6 +109,25 @@ for options in ({"margin": -1}, {"margin": float("nan")}, {"scale": 0}, {"scale"
         else:
             raise AssertionError(f"invalid export options accepted: {options}")
 assert not os.path.exists(os.path.join(out, "invalid.png"))
+# Exports can leave valence errors unmarked (#730): an oxygen with three bonds keeps its own colour,
+# and a five-bond carbon gets no error ring.
+oxygen = pz.from_smiles("C[O+](C)C")
+oxygen.set_charge(1, 0)
+oxygen_json = json.loads(oxygen.to_json())
+oxygen_json["atoms"][1]["color"] = "#e69f00"
+oxygen = pz.from_json(json.dumps(oxygen_json))
+assert "#dc2828" in oxygen.to_svg() and "#e69f00" not in oxygen.to_svg()
+assert "#dc2828" not in oxygen.to_svg(mark_valence_errors=False) and "#e69f00" in oxygen.to_svg(mark_valence_errors=False)
+carbon = pz.Document()
+carbon.add_atom("C")
+for k in range(5):
+    carbon.add_bond(0, carbon.add_atom("C", x=14.4 * (-1) ** k, y=3.0 * k))
+assert "<circle" in carbon.to_svg() and "<circle" not in carbon.to_svg(mark_valence_errors=False)
+for path in (os.path.join(out, "unmarked.svg"), os.path.join(out, "unmarked.png")):
+    carbon.export(path, mark_valence_errors=False, dpi=72)
+with open(os.path.join(out, "unmarked.svg")) as f:
+    assert "<circle" not in f.read()
+assert carbon.to_png(72, mark_valence_errors=False) != carbon.to_png(72)
 for dpi in (0, -1, float("inf"), 1e100):
     try:
         doc.to_png(dpi)
