@@ -1585,6 +1585,33 @@ TEST_CASE("atoms on partial bonds keep the reactants' hydrogens (#655)") {
     ts.bonds.back().stereo = BondStereo::Partial;
     CHECK(chem::properties(ts)->formula == "C5H9N");  // no H invented on Ca or the cyanide C
 }
+TEST_CASE("a TS ring's shifting π bonds are no valence errors (#742)") {
+    // S-H...O=C-N=C, six-membered: S-H breaking, H...O and C...S forming (partial singles); C=O and
+    // N=C losing their π bonds and C-N gaining one (partial doubles). MeSH + MeC(=O)N=CHMe, C5H11NOS.
+    Document ts = *chem::fromSmiles("CS.CC(=O)N=CC");
+    const int s = 1, c = 3, o = 4, n = 5, imine = 6;
+    const int h = ts.addAtom({0, 0}, 1);
+    for (auto [a, b] : {std::pair{s, h}, {h, o}, {imine, s}}) ts.bonds.push_back({a, b, 1, BondStereo::Partial});
+    for (auto [a, b] : {std::pair{o, c}, {c, n}, {n, imine}}) {
+        Bond& bond = ts.bonds[ts.bondBetween(a, b)];
+        bond.order = 2, bond.stereo = BondStereo::Partial;
+    }
+    for (const Document& d : {ts, chem::clean2D(ts)}) {
+        const auto info = chem::atomInfo(d);
+        for (size_t i = 0; i < d.atoms.size(); ++i) CHECK_FALSE(info[i].valenceError);
+        for (int i : {s, h, o, c, n}) CHECK(info[i].hydrogens == 0);
+        CHECK(info[imine].hydrogens == 1);
+        CHECK(chem::properties(d)->formula == "C5H11NOS");
+        for (const auto& problem : chem::checkStructure(d)) CHECK_FALSE(problem.message.startsWith("Valence"));
+        CHECK_FALSE(chem::toSmiles(d).empty());
+        for (auto [a, b] : {std::pair{o, c}, {c, n}, {n, imine}}) CHECK(d.bonds[d.bondBetween(a, b)].order == 2);
+    }
+    CHECK_FALSE(renderSvg(ts).contains("#dc2828"));
+    // A lone partial double is still the double it was: C=N-C with C=N breaking keeps imine SMILES.
+    Document imineTs = *chem::fromSmiles("C=NC");
+    imineTs.bonds[0].stereo = BondStereo::Partial;
+    CHECK(chem::toSmiles(imineTs) == "C=NC");
+}
 TEST_CASE("Clean keeps partial doubles partial (#169)") {
     Document ts = *chem::fromSmiles("C=CC=C");
     for (int bi = 0; bi < int(ts.bonds.size()); ++bi)

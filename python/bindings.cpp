@@ -296,7 +296,9 @@ NB_MODULE(_penzene, m) {
             "Draw a bond as 'none' (plain), 'wedge', 'hash', 'bold', 'dashed', 'wavy', 'interaction' "
             "(dotted, not chemistry), 'partial' (forming or breaking in a transition state), 'dative' or "
             "'double-dashed' (two dashed lines). "
-            "A wedge, hash or wavy bond must be single. (since 2.0)")
+            "A wedge, hash or wavy bond must be single. A partial single is a σ bond forming or breaking, counted as "
+            "half a bond and left out of to_smiles(); a partial double is a π bond forming or breaking (one and a half): "
+            "draw a C=N losing its π bond and the N-C gaining one both as partial doubles, so N gets no H. (since 2.0)")
         .def(
             "add_bracket",
             [](Document& d, std::vector<int> atoms, bool round, const std::string& label, const std::string& superscript) {
@@ -465,7 +467,8 @@ NB_MODULE(_penzene, m) {
         .def(
             "clean", [](Document& d, std::vector<int> atoms) { d = chem::clean2D(d, atoms); }, "atoms"_a = std::vector<int>{},
             "Lay out afresh with RDKit; with atoms, only the molecules containing them. (since 0.4)")
-        .def("to_smiles", [](const Document& d) { return chem::toSmiles(d); }, "Canonical SMILES (\"\" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. (since 0.4)")
+        .def("to_smiles", [](const Document& d) { return chem::toSmiles(d); }, "Canonical SMILES (\"\" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. "
+             "Partial single bonds aren't bonds here, so a transition state gives its reactants as separate molecules. (since 0.4)")
         .def("to_molblock", [](const Document& d) { return chem::toMolBlock(d); }, "MDL MOL, with the drawing's wedges; V3000 when coordinate bonds require it. (since 0.4)")
         .def("to_inchi", [](const Document& d) { return chem::toInchi(d); }, "Standard InChI. (since 0.4)")
         .def("to_inchikey", [](const Document& d) { return chem::toInchiKey(d); }, "Standard InChIKey. (since 0.4)")

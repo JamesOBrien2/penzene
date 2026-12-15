@@ -446,6 +446,21 @@ static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true,
                           b.stereo == BondStereo::Wedge ? 1u : b.stereo == BondStereo::Hash ? 6u : 4u);
         }
     }
+    // A partial double is the double it was (its π bond breaking), unless that overfills an end, as
+    // at the middle atom of a TS ring's shifting π bonds: then its π bond is the one forming, and
+    // it was single (#742).
+    std::vector<RDKit::Bond*> demote;
+    for (const auto& b : doc.bonds) {
+        if (b.stereo != BondStereo::Partial || b.order != 2) continue;
+        for (int end : {b.a, b.b}) {
+            try {
+                mol->getAtomWithIdx(end)->updatePropertyCache(true);
+            } catch (...) {
+                demote.push_back(mol->getBondBetweenAtoms(b.a, b.b));
+            }
+        }
+    }
+    for (auto* bond : demote) bond->setBondType(RDKit::Bond::SINGLE);
     // Partial bonds aren't in the mol, but they still hold valence: as half bonds (a partial double
     // 1.5) when filling hydrogens, so a drawn TS keeps its reactants' formula (#655).
     std::vector<double> held(doc.atoms.size());
@@ -2772,6 +2787,7 @@ static Document cleanFragment(const Document& doc) {
 // Each fragment is cleaned in place, so a reaction scheme keeps its layout;
 // arrows and text pass through untouched.
 Document clean2D(const Document& doc, const std::vector<int>& only) {
+    auto asDrawn = [](const Bond& b) { return chemicalOrder(b) != b.order || b.stereo == BondStereo::Partial; };
     const auto ligands = hapticLigands(doc);
     const int n = int(doc.atoms.size());
     std::vector<int> comp(n, -1);
@@ -2808,7 +2824,7 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
         for (auto b : clean.bonds) {
             if (b.a >= m || b.b >= m) continue;
             b.a = ids[b.a], b.b = ids[b.b];
-            if (int o = doc.bondBetween(b.a, b.b); o >= 0 && chemicalOrder(doc.bonds[o]) != doc.bonds[o].order)
+            if (int o = doc.bondBetween(b.a, b.b); o >= 0 && asDrawn(doc.bonds[o]))
                 continue;  // RDKit's view of a partial bond; the drawn one goes back below
             // RDKit only knows order and wedges: keep what the user chose for display.
             if (int o = doc.bondBetween(b.a, b.b); o >= 0) {
@@ -2822,9 +2838,9 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
             }
             out.bonds.push_back(b);
         }
-        // Interactions and partial bonds, which RDKit never saw, as drawn.
+        // Interactions and partial bonds, which RDKit never saw or may see as single, as drawn.
         for (const auto& b : doc.bonds)
-            if (comp[b.a] == c && chemicalOrder(b) != b.order) out.bonds.push_back(b);
+            if (comp[b.a] == c && asDrawn(b)) out.bonds.push_back(b);
     }
     for (const auto& ligand : ligands) {
         QPointF centre;
