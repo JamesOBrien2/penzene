@@ -1080,7 +1080,7 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
             drawn[i] = labelInk[i] = label.boundingRect();
             if (style.labels) (*style.labels)[i] = drawn[i];
         }
-        if (info[i].valenceError && !labeled[i]) p.drawEllipse(a.pos, 3, 3);
+        if (style.markValenceErrors && info[i].valenceError && !labeled[i]) p.drawEllipse(a.pos, 3, 3);
     }
     drawArrows(false);
     for (const auto& t : doc.texts) p.fillPath(textPath(t, st), ink(t.color));

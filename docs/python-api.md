@@ -86,9 +86,9 @@ Lay out afresh with RDKit; with atoms, only the molecules containing them. (sinc
 
 Monoisotopic mass (since 0.4)
 
-### `export(self, path: str, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0, dpi: float = 300) -> None`
+### `export(self, path: str, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0, dpi: float = 300, mark_valence_errors: bool = True) -> None`
 
-Write .svg, .png or .pdf as the app exports. Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, positive scale (1), and PNG dpi (300). A set page keeps its full frame. (since 0.4)
+Write .svg, .png or .pdf as the app exports. Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, positive scale (1), and PNG dpi (300). A set page keeps its full frame. mark_valence_errors=False (since 2.1) draws atoms with too many bonds in their own colour, not red. (since 0.4)
 
 ### `flip(self, atoms: collections.abc.Sequence[int] = [], horizontal: bool = True) -> None`
 
@@ -186,17 +186,17 @@ The .penz document (JSON). (since 0.4)
 
 MDL MOL, with the drawing's wedges; V3000 when coordinate bonds require it. (since 0.4)
 
-### `to_png(self, dpi: float = 300, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0) -> bytes`
+### `to_png(self, dpi: float = 300, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0, mark_valence_errors: bool = True) -> bytes`
 
-PNG bytes at positive dpi (300). Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, and positive scale (1). A set page keeps its full frame. (since 0.4)
+PNG bytes at positive dpi (300). Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, and positive scale (1). A set page keeps its full frame. mark_valence_errors=False (since 2.1) draws atoms with too many bonds in their own colour, not red. (since 0.4)
 
 ### `to_smiles(self) -> str`
 
 Canonical SMILES ("" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. (since 0.4)
 
-### `to_svg(self, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0) -> str`
+### `to_svg(self, *, margin: float = 0.0, background: str | None = None, scale: float = 1.0, mark_valence_errors: bool = True) -> str`
 
-SVG with the drawing embedded. Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, and positive scale (1). As in the app, a set page keeps its full frame. (since 0.4)
+SVG with the drawing embedded. Options (since 2.1): margin in points (0), background None for transparent or a colour name/hex string, and positive scale (1). As in the app, a set page keeps its full frame. mark_valence_errors=False (since 2.1) draws atoms with too many bonds in their own colour, not red. (since 0.4)
 
 
 ## Atom

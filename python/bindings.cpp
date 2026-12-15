@@ -99,7 +99,7 @@ void requireFinite(double value) {
 }
 
 ExportOptions pythonExportOptions(const Document& d, double margin, const std::optional<std::string>& background,
-                                  double scale, double dpi = 300) {
+                                  double scale, bool markValenceErrors, double dpi = 300) {
     for (double value : {margin, scale, dpi}) requireFinite(value);
     if (margin < 0 || scale <= 0 || dpi <= 0) throw nb::value_error("margin must be non-negative; scale and dpi must be positive");
     QColor color = Qt::transparent;
@@ -114,7 +114,7 @@ ExportOptions pythonExportOptions(const Document& d, double margin, const std::o
     if (!std::isfinite(s) || s <= 0 || !std::isfinite(pixels) || pixels >= std::numeric_limits<int>::max()
         || dpi / 0.0254 >= std::numeric_limits<int>::max())
         throw nb::value_error("export dimensions or resolution are too large");
-    return {dpi, color, scale, margin};
+    return {dpi, color, scale, margin, markValenceErrors};
 }
 
 std::vector<int> selectedAtoms(Document& d, std::vector<int> atoms) {
@@ -493,22 +493,25 @@ NB_MODULE(_penzene, m) {
             "or arrows. Empty drawings return (0, 0, 0, 0). (since 2.1)")
         .def(
             "to_svg",
-            [](const Document& d, double margin, std::optional<std::string> background, double scale) {
-                return renderSvg(d, pythonExportOptions(d, margin, background, scale)).toStdString();
+            [](const Document& d, double margin, std::optional<std::string> background, double scale, bool mark) {
+                return renderSvg(d, pythonExportOptions(d, margin, background, scale, mark)).toStdString();
             },
-            nb::kw_only(), "margin"_a = 0.0, "background"_a = nb::none(), "scale"_a = 1.0,
+            nb::kw_only(), "margin"_a = 0.0, "background"_a = nb::none(), "scale"_a = 1.0, "mark_valence_errors"_a = true,
             "SVG with the drawing embedded. Options (since 2.1): margin in points (0), background None for transparent "
-            "or a colour name/hex string, and positive scale (1). As in the app, a set page keeps its full frame. (since 0.4)")
+            "or a colour name/hex string, and positive scale (1). As in the app, a set page keeps its full frame. "
+            "mark_valence_errors=False (since 2.1) draws atoms with too many bonds in their own colour, not red. (since 0.4)")
         .def(
             "to_png",
-            [](const Document& d, double dpi, double margin, std::optional<std::string> background, double scale) {
-                const QByteArray png = renderPng(d, pythonExportOptions(d, margin, background, scale, dpi));
+            [](const Document& d, double dpi, double margin, std::optional<std::string> background, double scale, bool mark) {
+                const QByteArray png = renderPng(d, pythonExportOptions(d, margin, background, scale, mark, dpi));
                 if (png.isEmpty()) throw nb::value_error("cannot render PNG at these dimensions");
                 return nb::bytes(png.constData(), png.size());
             },
             "dpi"_a = 300, nb::kw_only(), "margin"_a = 0.0, "background"_a = nb::none(), "scale"_a = 1.0,
+            "mark_valence_errors"_a = true,
             "PNG bytes at positive dpi (300). Options (since 2.1): margin in points (0), background None for transparent "
-            "or a colour name/hex string, and positive scale (1). A set page keeps its full frame. (since 0.4)")
+            "or a colour name/hex string, and positive scale (1). A set page keeps its full frame. "
+            "mark_valence_errors=False (since 2.1) draws atoms with too many bonds in their own colour, not red. (since 0.4)")
         .def_prop_ro("formula", [](const Document& d) { auto p = chem::properties(d); return p ? p->formula : ""; },
                      "Molecular formula, Hill order, all molecules together (since 0.4)")
         .def_prop_ro("mw", [](const Document& d) { auto p = chem::properties(d); return p ? p->mw : 0.0; }, "Molecular weight (since 0.4)")
@@ -517,14 +520,17 @@ NB_MODULE(_penzene, m) {
         .def("save", &save, "path"_a, "Write .penz (full fidelity), .mol, or ChemDraw .cdxml or .cdx; images go through export(). (since 0.4)")
         .def(
             "export",
-            [](const Document& d, const std::string& path, double margin, std::optional<std::string> background, double scale, double dpi) {
-                if (!exportDocument(d, qs(path), pythonExportOptions(d, margin, background, scale, dpi)))
+            [](const Document& d, const std::string& path, double margin, std::optional<std::string> background, double scale,
+               double dpi, bool mark) {
+                if (!exportDocument(d, qs(path), pythonExportOptions(d, margin, background, scale, mark, dpi)))
                     throw nb::value_error(("cannot export " + path).c_str());
             },
             "path"_a, nb::kw_only(), "margin"_a = 0.0, "background"_a = nb::none(), "scale"_a = 1.0, "dpi"_a = 300,
+            "mark_valence_errors"_a = true,
             "Write .svg, .png or .pdf as the app exports. Options (since 2.1): margin in points (0), background None "
             "for transparent or a colour name/hex string, positive scale (1), and PNG dpi (300). "
-            "A set page keeps its full frame. (since 0.4)")
+            "A set page keeps its full frame. mark_valence_errors=False (since 2.1) draws atoms with too many bonds "
+            "in their own colour, not red. (since 0.4)")
         .def("_repr_svg_", [](const Document& d) { return renderSvg(d).toStdString(); })
         .def("__repr__", [](const Document& d) {
             auto p = chem::properties(d);
