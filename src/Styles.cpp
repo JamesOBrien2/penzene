@@ -196,27 +196,34 @@ bool deleteDrawingStyle(const QString& name) {
     return lock.tryLock() && QFile::remove(stylePath(name));
 }
 
+// The document choices a style may carry: charges circled, aromatic circles, carbon labels.
+static void applyChoices(Document& doc, std::optional<bool> circledCharges, std::optional<bool> aromaticCircles,
+                         const QString& carbonLabels) {
+    if (circledCharges) doc.circledCharges = *circledCharges;
+    if (aromaticCircles) { doc.aromaticCircles = *aromaticCircles; doc.aromaticCircleOverrides.clear(); }
+    if (!carbonLabels.isEmpty()) doc.carbonLabels = carbonLabels == "all" ? Document::CarbonLabels::All :
+        carbonLabels == "terminal" ? Document::CarbonLabels::Terminal : Document::CarbonLabels::None;
+}
+
+void applyStyleSettings(Document& doc, const StyleSettings& s) {
+    doc.style = s.name;
+    doc.styleSettings = s;
+    doc.labelRatio = 0;
+    applyChoices(doc, s.circledCharges, s.aromaticCircles, s.carbonLabels);
+}
+
 bool applyDrawingStyle(Document& doc, const QString& name) {
     for (const auto& s : builtInDrawingStyles()) {
         if (s.name != name && !(name.isEmpty() && s.name == "ACS 1996")) continue;
         doc.style = s.name == "ACS 1996" ? QString() : s.name;
         doc.styleSettings.reset();
         doc.labelRatio = 0;
-        if (s.circledCharges) doc.circledCharges = *s.circledCharges;
-        if (s.aromaticCircles) { doc.aromaticCircles = *s.aromaticCircles; doc.aromaticCircleOverrides.clear(); }
-        if (!s.carbonLabels.isEmpty()) doc.carbonLabels = s.carbonLabels == "all" ? Document::CarbonLabels::All :
-            s.carbonLabels == "terminal" ? Document::CarbonLabels::Terminal : Document::CarbonLabels::None;
+        applyChoices(doc, s.circledCharges, s.aromaticCircles, s.carbonLabels);
         return true;
     }
     for (const auto& s : userDrawingStyles()) {
         if (s.name != name) continue;
-        doc.style = s.name;
-        doc.styleSettings = s;
-        doc.labelRatio = 0;
-        if (s.circledCharges) doc.circledCharges = *s.circledCharges;
-        if (s.aromaticCircles) { doc.aromaticCircles = *s.aromaticCircles; doc.aromaticCircleOverrides.clear(); }
-        if (!s.carbonLabels.isEmpty()) doc.carbonLabels = s.carbonLabels == "all" ? Document::CarbonLabels::All :
-            s.carbonLabels == "terminal" ? Document::CarbonLabels::Terminal : Document::CarbonLabels::None;
+        applyStyleSettings(doc, s);
         return true;
     }
     return false;

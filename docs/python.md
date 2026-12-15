@@ -31,7 +31,7 @@ d.set_color([2], "#e69f00", bonds=[d.bond_between(1, 2)])
 d.add_fill([0, 1, 2, 3, 4, 5], "#4de69f00")  # shade a ring under its bonds (alpha first)
 ```
 
-Also: `pz.read(path)` for `.penz`, MOL, ChemDraw `.cdxml`/`.cdx` and more; `to_smiles()`, `to_molblock()`, `to_inchi()`, `to_inchikey()`, `to_svg()`, `to_png(dpi)`; `doc.style = "RSC"` (or `"ACS 1996"`, `"JDP"`); abbreviations such as `add_atom("Boc")`.
+Also: `pz.read(path)` for `.penz`, MOL, ChemDraw `.cdxml`/`.cdx` and more; `to_smiles()`, `to_molblock()`, `to_inchi()`, `to_inchikey()`, `to_svg()`, `to_png(dpi)`; `doc.style = "RSC"` (or `"ACS 1996"`, `"JDP"`), and one measurement at a time with `doc.style_settings = {"scriptScale": 1.2}`; abbreviations such as `add_atom("Boc")`.
 
 Penzene brings its own copy of Qt. Loading it into a process that already has PySide6 or PyQt (for example Jupyter with a Qt event loop) may conflict; the plain Jupyter kernel is fine.
 

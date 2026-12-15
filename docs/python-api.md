@@ -174,6 +174,10 @@ Draw an atom's element symbol even where skeletal style leaves it out (the C of 
 
 Drawing style name, from drawing_styles(); includes saved user styles (since 0.4)
 
+### `Document.style_settings`
+
+The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it names, kept with the drawing: doc.style_settings = {"scriptScale": 1.2}. An unknown key raises KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)
+
 ### `substitute(self, fragments: dict) -> Document`
 
 A copy with each R site replaced, from a dict keyed by site (1 or "R1"): an abbreviation (OMe, Ph) or SMILES whose first atom, or the atom bonded to its lone * ("*OC"), takes the site's place; "H" removes it. The scaffold keeps its drawing and wedges. ValueError names a missing or unknown site, an R site with more than one bond, or a fragment that doesn't parse. (since 2.0)
