@@ -27,7 +27,7 @@ vs2022_win-64 = "*"              # activates MSVC for Ninja
 [tasks]
 configure = "cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DPENZENE_PYTHON=ON"
 build = { cmd = "cmake --build build", depends-on = ["configure"] }
-test = { cmd = "ctest --test-dir build --output-on-failure", depends-on = ["build"], env = { QT_QPA_PLATFORM = "offscreen" } }
+test = { cmd = "ctest --test-dir build --output-on-failure -j4", depends-on = ["build"], env = { QT_QPA_PLATFORM = "offscreen" } }
 
 # The documentation's screenshots, light and dark, into docs/_static.
 screenshots = { cmd = "build/bin/penzene_tests \"main window screenshots\"", env = { PENZENE_SCREENSHOTS = "docs/_static" }, depends-on = ["build"] }

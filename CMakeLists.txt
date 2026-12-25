@@ -167,7 +167,19 @@ target_link_libraries(penzene_tests PRIVATE penzene_ui Qt6::Test Qt6::GuiPrivate
 qt_add_lrelease(TS_FILES tests/data/penzene_xx.ts LRELEASE_TARGET penzene_tests_lrelease NO_GLOBAL_TARGET
                 QM_OUTPUT_DIRECTORY test-i18n QM_FILES_OUTPUT_VARIABLE test_qm)
 qt_add_resources(penzene_tests "test_i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/test-i18n FILES ${test_qm})
-add_test(NAME core COMMAND penzene_tests)
+# The tests in four processes, to run side by side (ctest -j). Each shard must shuffle the tests alike or
+# some would run twice and others not at all, so they share a seed: a new one at each configure.
+string(RANDOM LENGTH 6 ALPHABET 123456789 test_seed)
+set(timing_test "drawing and chemistry time grow linearly with the drawing (#114)")
+foreach(shard RANGE 3)
+    add_test(NAME core-${shard} COMMAND penzene_tests "~${timing_test}" --order rand --rng-seed ${test_seed}
+             --shard-count 4 --shard-index ${shard})
+    if(WIN32)  # the processes share one app data directory there
+        set_tests_properties(core-${shard} PROPERTIES RESOURCE_LOCK app-data)
+    endif()
+endforeach()
+add_test(NAME core-timing COMMAND penzene_tests "${timing_test}")
+set_tests_properties(core-timing PROPERTIES RUN_SERIAL ON)  # it compares durations
 add_test(NAME version COMMAND penzene --version)
 # --help prints usage; it must not open a window that tries to read "--help" as a file.
 add_test(NAME help COMMAND penzene --help)

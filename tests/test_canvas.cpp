@@ -86,6 +86,22 @@ struct App {  // base class so the QApplication exists before any widget member
         static int argc = 1;
         static char name[] = "tests";
         static char* argv[] = {name, nullptr};
+        // Settings and app data (autosave, themes, styles) of this process alone: not the user's,
+        // and not those of another test run at the same time.
+        static QTemporaryDir home;
+        static const bool isolated = [] {
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, home.path());
+            qputenv("HOME", QFile::encodeName(home.path()));
+            qputenv("CFFIXED_USER_HOME", QFile::encodeName(home.path()));  // macOS finds its Library folder by this
+            QStandardPaths::setTestModeEnabled(true);
+#ifndef Q_OS_WIN  // Windows has test folders of its own, which HOME doesn't move
+            if (!home.isValid() || !QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation).startsWith(home.path() + "/.qttest"))
+                qFatal("the tests would use the real app data");
+#endif
+            return home.isValid();
+        }();
+        if (!isolated) qFatal("no temporary folder for the tests' settings");
         // Match the app's style; Qt's native caches outlive local static destructors.
         static QApplication* app = [] {
             auto* app = new QApplication(argc, argv);
@@ -94,8 +110,7 @@ struct App {  // base class so the QApplication exists before any widget member
         }();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         qApp->setStyleSheet({});  // New fixtures need fresh caches after native widgets have been destroyed.
-        QApplication::setOrganizationName("penzene-tests");  // keep the user's settings out of it
-        QStandardPaths::setTestModeEnabled(true);  // and their app data (autosave)
+        QApplication::setOrganizationName("penzene-tests");
         if (const auto theme = qgetenv("PENZENE_PREVIEW_THEME"); !theme.isEmpty()) QSettings().setValue("theme", QString::fromUtf8(theme));
     }
 };
