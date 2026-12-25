@@ -2126,6 +2126,34 @@ TEST_CASE("double bonds in a ring drawn in perspective keep a proportionate inne
     }
 }
 
+TEST_CASE("an inner line in a tilted ring stops clear of a bold front edge (#765)") {
+    for (double flat : {0.35, 0.45, 0.6}) {
+        Document ring;
+        for (int i = 0; i < 6; ++i) {
+            const QPointF p = dirAt(60 * i) * kBondLength;
+            ring.addAtom({p.x() + 0.2 * p.y(), flat * p.y()});
+        }
+        for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
+        ring.bonds[1].stereo = BondStereo::Bold;
+        static const QRegularExpression polyline("points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
+        QList<QLineF> lines;  // the bold edge is a polygon, so: bond 0, its inner line, bond 2, its inner line, …
+        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(ring))); it.hasNext();) {
+            const auto m = it.next();
+            lines << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
+        }
+        REQUIRE(lines.size() == 8);
+        const DrawingStyle st = documentStyle(ring);
+        const double scale = lines[0].length() / QLineF(ring.atoms[0].pos, ring.atoms[1].pos).length();
+        const QPointF edge = unit(lines[2].p1() - lines[0].p2());
+        for (auto [inner, near] : {std::pair{lines[1], lines[1].p2()}, {lines[3], lines[3].p1()}}) {
+            const double white = std::abs(cross(edge, near - lines[0].p2())) / scale - (st.boldWidth + st.lineWidth) / 2;
+            INFO(flat << " " << white);
+            CHECK(white > st.lineWidth);
+            CHECK(inner.length() > 0.35 * (inner == lines[1] ? lines[0] : lines[2]).length());  // still a line, not a stub
+        }
+    }
+}
+
 TEST_CASE("two wedges that meet at their wide ends share a mitred corner") {
     for (double angle : {60., 90., 120., 150.})
         for (double length : {1.0, 1.4})  // the two wedges need not be equally long

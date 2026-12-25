@@ -661,8 +661,25 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
                 if (b.stereo == BondStereo::Bold) inset += std::max(0.0, st.boldWidth - pen.widthF()) / 2;
                 const double length = len(pb - pa), shift = QPointF::dotProduct(toCentre, d) * inset / depth;
                 const double before = len(a - pa), after = len(pb - e), trimmed = 0.15 * length;
-                const double from = labeled[b.a] ? std::max(before, trimmed + shift) : before + trimmed + shift;
-                const double to = length - (labeled[b.b] ? std::max(after, trimmed - shift) : after + trimmed - shift);
+                double from = labeled[b.a] ? std::max(before, trimmed + shift) : before + trimmed + shift;
+                double to = length - (labeled[b.b] ? std::max(after, trimmed - shift) : after + trimmed - shift);
+                // Beside a bold bond, or a wedge's wide end, it stops as far from that bond's edge as from its own (#765).
+                for (int end : {b.a, b.b}) {
+                    const QPointF along = end == b.a ? d : -d;
+                    for (int other : at[end]) {
+                        const Bond& o = doc.bonds[other];
+                        const bool bold = o.stereo == BondStereo::Bold;
+                        if (!bold && (o.b != end || (o.stereo != BondStereo::Wedge && o.stereo != BondStereo::Hash))) continue;
+                        const QPointF dir = unit(doc.atoms[o.a == end ? o.b : o.a].pos - doc.atoms[end].pos);
+                        const double turn = std::abs(cross(dir, along));
+                        if (QPointF::dotProduct(dir, in) <= 0 || turn < 1e-6) continue;
+                        const QPointF away = unit(along - dir * QPointF::dotProduct(along, dir));
+                        const double clear = (bold ? st.boldWidth : st.wedgeWidth) / 2 + inset - pen.widthF() / 2;
+                        const double stop = (clear - inset * QPointF::dotProduct(in, away)) / turn;
+                        if (end == b.a) from = std::max(from, stop);
+                        else to = std::min(to, length - stop);
+                    }
+                }
                 if (to > from) line(pa + d * from + in * inset, pa + d * to + in * inset, false, 3 * pen.widthF());
             } else {
                 const QPointF o = in * gap, shrink = d * (0.15 * kBondLength);
