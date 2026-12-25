@@ -3348,6 +3348,22 @@ TEST_CASE("eta bonds to part of a ring keep its hydrogens (#758)") {
     CHECK(chem::properties(ferrocene)->formula == "C10H10Fe");
 }
 
+TEST_CASE("an eta bond leaves the bonds it is drawn to whole (#758)") {
+    auto lines = [](const Document& d) { return renderSvg(d).count("<polyline"); };
+    Document ethene;
+    ethene.atoms = {{{-7.2, 0}}, {{7.2, 0}}, {{0, -30}, 46}};
+    ethene.bonds = {{0, 1, 2}};
+    const auto whole = lines(ethene);
+    Document held = ethene;
+    edit::addEtaBond(held, 2, {0, 1});
+    held.atoms[1].pos.ry() += 0.5, held.atoms[0].pos.ry() -= 0.5;
+    held.centreEtaPoints();
+    CHECK(lines(held) == whole + 1);
+    Document crossed = ethene;  // any other bond still passes in front
+    crossed.bonds.push_back({2, crossed.addAtom({0, 10}, 17)});
+    CHECK(lines(crossed) > whole + 1);
+}
+
 TEST_CASE("a damaged eta bond is refused on opening (#758)") {
     const Document d = [] {
         Document e = *chem::fromSmiles("C=C");

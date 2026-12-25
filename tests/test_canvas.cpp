@@ -3172,6 +3172,18 @@ TEST_CASE("Structure → Join Fragments bonds two selected atoms from different 
     CHECK(canvas->document().atoms.size() == 4);
     stack->redo();
     CHECK(isEtaPoint(canvas->document().atoms[4]));
+
+    auto trigger = [&](QKeySequence::StandardKey key) {
+        for (auto* a : w.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(key)) return a->trigger();
+        FAIL("no such action");
+    };
+    canvas->selectAll();
+    trigger(QKeySequence::Copy);
+    trigger(QKeySequence::Paste);
+    REQUIRE(canvas->document().atoms.size() == 10);
+    CHECK(isEtaPoint(canvas->document().atoms[9]));
+    CHECK(canvas->document().atoms[9].attachments == std::vector<int>{5, 6, 7});
 }
 
 TEST_CASE("keyboard: G picks atoms one by one, > draws a curved arrow, no mouse needed (#541)") {
