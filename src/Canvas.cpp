@@ -466,8 +466,18 @@ void Canvas::selectAll() {
 }
 
 void Canvas::joinSelection() {
-    if (selectedAtoms_.size() != 2) return;
-    const std::vector<int> atoms(selectedAtoms_.begin(), selectedAtoms_.end());
+    std::vector<int> atoms(selectedAtoms_.begin(), selectedAtoms_.end());
+    if (atoms.size() > 2) {  // a metal and contiguous atoms of one ligand: an η bond
+        const auto rest = std::partition(atoms.begin(), atoms.end(), [&](int i) { return chem::isMetal(doc_.atoms[i].z); });
+        const std::vector<int> ligand(rest, atoms.end());
+        const auto complex = moleculeOf(doc_, atoms[0]);
+        if (rest - atoms.begin() != 1 || !contiguous(doc_, ligand) ||
+            std::find(complex.begin(), complex.end(), ligand[0]) != complex.end()) return;
+        Document next = doc_;
+        addEtaBond(next, atoms[0], ligand);
+        return commit(next, tr("Join"));
+    }
+    if (atoms.size() != 2) return;
     if (doc_.bondBetween(atoms[0], atoms[1]) >= 0) return;
     const std::vector<int> fragment = moleculeOf(doc_, atoms[0]);
     if (std::find(fragment.begin(), fragment.end(), atoms[1]) != fragment.end()) return;
@@ -1255,7 +1265,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
             // A moved atom dropped onto another one fuses with it, as in ChemDraw.
             std::vector<std::pair<int, int>> fuse;
             for (int i : selectedAtoms_)
-                if (int j = atomNear(moved, moved.atoms[i].pos, kMergeRadius, i); j >= 0 && !selectedAtoms_.contains(j))
+                if (int j = atomNear(moved, moved.atoms[i].pos, kMergeRadius, i); j >= 0 && !selectedAtoms_.contains(j) &&
+                    !isEtaPoint(moved.atoms[i]) && !isEtaPoint(moved.atoms[j]))
                     fuse.push_back({j, i});
             if (!fuse.empty()) selectedAtoms_.clear(), hoverAtom_ = hoverBond_ = -1;
             mergeAtoms(moved, fuse);

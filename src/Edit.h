@@ -54,6 +54,9 @@ double rf(double spot, double baseline, double front);  // y positions; NaN when
 std::vector<int> syncLegends(Document& doc);
 int atomAtOrNew(Document& doc, QPointF p, int z = 6);
 void link(Document& doc, int a, int b, int order = 1, BondStereo stereo = BondStereo::None);
+bool contiguous(const Document& doc, const std::vector<int>& atoms);  // joined by bonds among themselves
+// Bonds a metal to two or more contiguous atoms together (η², η³…), drawn to their centre. The bond's index.
+int addEtaBond(Document& doc, int metal, std::vector<int> atoms, BondStereo stereo = BondStereo::None);
 std::vector<int> addRing(Document& doc, const std::vector<QPointF>& verts, bool aromatic);
 std::vector<QPointF> polygon(QPointF centre, QPointF firstVertex, int n);
 double circumradius(int n);  // of a ring with standard bonds

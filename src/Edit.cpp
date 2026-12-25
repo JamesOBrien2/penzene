@@ -119,6 +119,7 @@ QPointF snapToAnchor(const Document& doc, std::array<int, 2> at, QPointF p, QPoi
 // An end that follows is shifted, not turned, with its atoms: an electron pair drawn
 // beside an atom stays on the same side of it when only the structure is rotated.
 void followAnchors(const Document& before, Document& after) {
+    after.centreEtaPoints();
     if (before.atoms.size() != after.atoms.size() || before.arrows.size() != after.arrows.size()) return;
     for (size_t k = 0; k < after.arrows.size(); ++k) {
         Arrow& a = after.arrows[k];
@@ -337,6 +338,26 @@ int atomAtOrNew(Document& doc, QPointF p, int z) {
 void link(Document& doc, int a, int b, int order, BondStereo stereo) {
     if (a == b || doc.bondBetween(a, b) >= 0) return;
     doc.bonds.push_back({a, b, order, stereo});
+}
+
+bool contiguous(const Document& doc, const std::vector<int>& atoms) {
+    if (atoms.empty()) return false;
+    std::vector<int> found{atoms[0]};
+    for (size_t k = 0; k < found.size(); ++k)
+        for (int nb : doc.neighbors(found[k]))
+            if (std::find(atoms.begin(), atoms.end(), nb) != atoms.end() && std::find(found.begin(), found.end(), nb) == found.end())
+                found.push_back(nb);
+    return std::all_of(atoms.begin(), atoms.end(), [&](int i) { return std::find(found.begin(), found.end(), i) != found.end(); });
+}
+
+int addEtaBond(Document& doc, int metal, std::vector<int> atoms, BondStereo stereo) {
+    std::sort(atoms.begin(), atoms.end());
+    const int point = doc.addAtom({}, 0);
+    doc.atoms[point].haptic = true, doc.atoms[point].attachments = std::move(atoms);
+    doc.centreEtaPoints();
+    const bool arrow = stereo == BondStereo::Dative;  // from the donor
+    doc.bonds.push_back({arrow ? point : metal, arrow ? metal : point, 1, stereo});
+    return int(doc.bonds.size()) - 1;
 }
 
 bool hasDouble(const Document& doc, int atom) {

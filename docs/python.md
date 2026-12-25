@@ -36,6 +36,12 @@ h = ts.add_atom("H")
 ts.add_bond(1, h, style="partial"); ts.add_bond(h, 3, style="partial"); ts.add_bond(4, 1, style="partial")
 ts.set_bond_style(ts.bond_between(3, 4), "partial")  # C=N losing its π bond
 ts.clean()                                     # an even four-membered ring
+
+# Allylpalladium chloride: a metal bonded to three carbons together
+allyl = pz.from_smiles("C=CC")
+pd = allyl.add_atom("Pd", x=allyl.atoms[1].x, y=allyl.atoms[1].y - 30)
+allyl.add_bond(pd, allyl.add_atom("Cl", x=allyl.atoms[pd].x, y=allyl.atoms[pd].y - 16))
+allyl.add_eta_bond(pd, [0, 1, 2])              # to their centre; allyl.formula is "C3H5ClPd"
 ```
 
 Also: `pz.read(path)` for `.penz`, MOL, ChemDraw `.cdxml`/`.cdx` and more; `to_smiles()`, `to_molblock()`, `to_inchi()`, `to_inchikey()`, `to_svg()`, `to_png(dpi)`; `doc.style = "RSC"` (or `"ACS 1996"`, `"JDP"`), and one measurement at a time with `doc.style_settings = {"scriptScale": 1.2}`; abbreviations such as `add_atom("Boc")`.

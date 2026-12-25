@@ -395,6 +395,25 @@ static void coordinate(RWMol& mol) {
     }
 }
 
+// The carbons an η bond takes a hydrogen's place on, as the CH2 of an allyl drawn C=C–C: neutral, with
+// single bonds only. The metal binds them as it would the carbanion (C3H5−), however the bond is drawn.
+static std::set<int> etaCarbanions(const Document& doc) {
+    std::set<int> out;
+    BondsAt at;
+    for (size_t p = 0; p < doc.atoms.size(); ++p) {
+        if (!isEtaPoint(doc.atoms[p])) continue;
+        if (at.empty()) at = doc.bondsAt();
+        if (at[p].empty()) continue;  // its bond was removed
+        for (int i : doc.atoms[p].attachments) {
+            const Atom& a = doc.atoms[i];
+            const auto single = [&](int b) { return chemicalOrder(doc.bonds[b]) <= 1; };
+            if (a.z == 6 && a.label.isEmpty() && !a.charge && !a.radicals && a.hydrogens < 0 && at[i].size() < 4 &&
+                std::all_of(at[i].begin(), at[i].end(), single)) out.insert(i);
+        }
+    }
+    return out;
+}
+
 static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true, std::vector<int>* owner = nullptr) {
     const Document doc = projectionsAsWedges(expand ? expanded(in, owner) : in);
     if (!expand && owner) owner->resize(in.atoms.size()), std::iota(owner->begin(), owner->end(), 0);
@@ -469,6 +488,7 @@ static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true,
         const bool partial = b.stereo == BondStereo::Partial;
         for (int end : {b.a, b.b}) held[end] += partial ? b.order - 0.5 : chemicalOrder(b), onPartial[end] = onPartial[end] || partial;
     }
+    for (int i : etaCarbanions(in)) held[i] += 1, onPartial[i] = true;
     for (size_t i = 0; i < doc.atoms.size(); ++i) {
         const auto& a = doc.atoms[i];
         const int valence = onPartial[i] && a.hydrogens < 0 ? firstValence(a.z, a.charge) : -1;
@@ -480,7 +500,7 @@ static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true,
     // A variable attachment is MDL's position variation bond (V3000 ENDPTS), from its bare point.
     for (size_t i = 0; i < in.atoms.size(); ++i) {
         const auto& ends = in.atoms[i].attachments;
-        if (ends.empty()) continue;
+        if (ends.empty() || in.atoms[i].haptic) continue;
         const auto nbs = doc.neighbors(int(i));
         auto* bond = nbs.size() != 1 ? nullptr : mol->getBondBetweenAtoms(i, nbs[0]);
         if (!bond) continue;
@@ -509,23 +529,27 @@ static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true,
     return mol;
 }
 
-// The j/J drawing convention: a bare metal-bound point at a carbon ring's centre.
-// ponytail: legacy files identify eta points by position; add explicit ring references if centres must survive separate ring drags.
+// What a metal binds through a centre: an η bond's own atoms, or the j/J drawing convention, a bare
+// metal-bound point at a carbon ring's centre, recognised by its position.
 struct HapticLigand {
-    int point, metal;
+    int point, metal;  // metal -1: an η bond's centre whose bond has been removed
     std::vector<int> ring;
 };
 
 static std::vector<HapticLigand> hapticLigands(const Document& doc) {
     std::vector<HapticLigand> out;
     if (std::none_of(doc.atoms.begin(), doc.atoms.end(), [](const Atom& a) {
-            return a.z == 0 && a.label.isEmpty() && a.attachments.empty();
+            return a.z == 0 && a.label.isEmpty() && (a.attachments.empty() || a.haptic);
         })) return out;
     const auto cycles = rings(doc);
     const auto at = doc.bondsAt();
     std::set<int> used;
     for (int i = 0; i < int(doc.atoms.size()); ++i) {
         const Atom& point = doc.atoms[i];
+        if (isEtaPoint(point)) {
+            out.push_back({i, at[i].empty() ? -1 : neighbors(doc, at, i)[0], point.attachments});
+            continue;
+        }
         if (point.z != 0 || point.charge || point.radicals || point.isotope || point.map || !point.label.isEmpty() ||
             !point.standsFor.isEmpty() || !point.attachments.empty() || at[i].size() != 1) continue;
         const int metal = neighbors(doc, at, i)[0], z = doc.atoms[metal].z;
@@ -556,8 +580,17 @@ static std::unique_ptr<RWMol> toRDKit(const Document& in) {
     if (ligands.empty()) return drawingMol(in);
     Document doc = in;
     std::vector<int> points;
+    for (int i : etaCarbanions(in)) doc.atoms[i].charge = -1;
+    std::set<int> counted;  // a ligand bridging two metals gives its charge to one
     for (const auto& ligand : ligands) {
         points.push_back(ligand.point);
+        if (isEtaPoint(in.atoms[ligand.point])) {
+            int charge = 0;
+            for (int i : ligand.ring)
+                if (counted.insert(i).second) charge += doc.atoms[i].charge;
+            if (ligand.metal >= 0 && charge < 0) doc.atoms[ligand.metal].charge -= charge;  // balanced, as Cp− below
+            continue;
+        }
         int charge = 0;
         for (int i : ligand.ring) charge += in.atoms[i].charge;
         if (ligand.ring.size() == 5 && charge == -1) ++doc.atoms[ligand.metal].charge;  // Cp− balances the metal's oxidation state
@@ -1144,7 +1177,8 @@ struct LabelNode {
 struct FileMarks {
     std::vector<std::pair<QPointF, QColor>> atoms;
     std::vector<std::tuple<QPointF, QPointF, QColor>> bonds;  // from, to
-    std::vector<std::pair<QPointF, std::vector<QPointF>>> variable;  // variable attachment points and their atoms
+    struct Attachment { QPointF at; std::vector<QPointF> ends; bool haptic; };
+    std::vector<Attachment> attachments;  // variable attachment points and η bonds' centres, with their atoms
     std::vector<std::tuple<QPointF, QPointF, BondStereo>> styles;  // dative and hydrogen-bond orders, from, to
     std::vector<std::pair<QPointF, int>> groups;
 };
@@ -1178,7 +1212,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
     QHash<int, QString> fonts;
     int labelFontId = -1, captionFontId = -1;
     QHash<int, QPointF> nodePos;
-    std::vector<std::pair<int, QStringList>> variable;  // node id, its Attachments
+    std::vector<std::tuple<int, QStringList, bool>> attachments;  // node id, its Attachments, all at once (an η bond)
     auto ink = [&](const QXmlStreamAttributes& at) {
         const int i = at.value("color").toInt() - 2;
         const QColor c = i >= 0 && i < int(table.size()) ? table[i] : QColor();
@@ -1303,8 +1337,9 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             const int id = at.value("id").toInt();
             nodePos[id] = point(at.value("p"));
             if (!inLabel && group >= 0) inks.groups.push_back({nodePos[id], group});
-            if (at.value("NodeType") == u"VariableAttachment")
-                variable.push_back({id, at.value("Attachments").toString().split(' ', Qt::SkipEmptyParts)});
+            const bool haptic = at.value("NodeType") == u"MultiAttachment";
+            if (haptic || at.value("NodeType") == u"VariableAttachment")
+                attachments.push_back({id, at.value("Attachments").toString().split(' ', Qt::SkipEmptyParts), haptic});
             if (const QColor c = ink(at); c.isValid() && !inLabel) inks.atoms.push_back({nodePos[id], c});
             for (const Open& o : stack)  // an atom inside a label's fragment (its link out isn't one)
                 if (o.label >= 0 && at.value("NodeType") != u"ExternalConnectionPoint") {
@@ -1430,10 +1465,10 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
     std::erase_if(doc.texts, [](const Text& t) { return t.text.trimmed().isEmpty(); });
     for (auto& t : doc.texts) t.text = t.text.trimmed().replace('\r', '\n');
     for (auto& l : labels) l.text = l.text.trimmed().replace('\r', '\n');
-    for (const auto& [id, ids] : variable) {
-        inks.variable.push_back({nodePos[id], {}});
+    for (const auto& [id, ids, haptic] : attachments) {
+        inks.attachments.push_back({nodePos[id], {}, haptic});
         for (const QString& i : ids)
-            if (nodePos.contains(i.toInt())) inks.variable.back().second.push_back(nodePos[i.toInt()]);
+            if (nodePos.contains(i.toInt())) inks.attachments.back().ends.push_back(nodePos[i.toInt()]);
     }
     return labels;
 }
@@ -1615,11 +1650,12 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
             if (stereo == BondStereo::Dative || stereo == BondStereo::Interaction) doc.bonds[k].order = 1;
             doc.bonds[k].stereo = line ? BondStereo::None : stereo;
         }
-        for (const auto& [p, ends] : inks.variable)  // RDKit reads the point as a carbon
+        for (const auto& [p, ends, haptic] : inks.attachments)  // RDKit reads the point as a carbon
             if (const int i = atomAt(p); i >= 0) {
-                doc.atoms[i].z = 0;
+                doc.atoms[i].z = 0, doc.atoms[i].haptic = haptic;
                 for (QPointF e : ends)
                     if (const int j = atomAt(e); j >= 0 && j != i) doc.atoms[i].attachments.push_back(j);
+                if (haptic && doc.atoms[i].attachments.size() < 2) doc.atoms[i].haptic = false, doc.atoms[i].attachments.clear();
             }
         for (QPointF lp : lonePairs) {  // onto the nearest atom
             int best = -1;
@@ -1702,6 +1738,7 @@ static std::optional<Document> grid(const std::vector<Record>& records, QStringL
 
 std::vector<Document> molecules(const Document& doc) {
     std::vector<Document> out;
+    const auto joined = doc.joined();  // a ligand stays with the metal it's attached to
     std::vector<int> seen(doc.atoms.size(), 0);
     for (int start = 0; start < int(doc.atoms.size()); ++start) {
         if (seen[start]) continue;
@@ -1711,7 +1748,7 @@ std::vector<Document> molecules(const Document& doc) {
             const int i = stack.back();
             stack.pop_back();
             keep.push_back(i);
-            for (int nb : doc.neighbors(i))
+            for (int nb : joined[i])
                 if (!seen[nb]) seen[nb] = 1, stack.push_back(nb);
         }
         Document m;
@@ -2170,7 +2207,7 @@ QByteArray toCdxml(const Document& doc) {
             if (!a.attachments.empty()) {
                 QStringList ids;
                 for (int j : a.attachments) ids << QString::number(node[j]);
-                w.writeAttribute("NodeType", "VariableAttachment");
+                w.writeAttribute("NodeType", isEtaPoint(a) ? "MultiAttachment" : "VariableAttachment");
                 w.writeAttribute("Attachments", ids.join(' '));
                 w.writeEndElement();
                 continue;
@@ -2441,7 +2478,7 @@ std::string toSmiles(const Document& doc) {
 static Document onePosition(Document doc) {
     std::vector<int> points;
     for (int i = 0; i < int(doc.atoms.size()); ++i) {
-        if (doc.atoms[i].attachments.empty()) continue;  // neighbors() scans every bond
+        if (doc.atoms[i].attachments.empty() || doc.atoms[i].haptic) continue;  // neighbors() scans every bond
         if (const auto nbs = doc.neighbors(i); nbs.size() == 1 && doc.bondBetween(doc.atoms[i].attachments[0], nbs[0]) < 0) {
             Bond& b = doc.bonds[doc.bondBetween(i, nbs[0])];
             b.a = doc.atoms[i].attachments[0], b.b = nbs[0];
@@ -2807,6 +2844,9 @@ static Document cleanFragment(const Document& doc) {
 Document clean2D(const Document& doc, const std::vector<int>& only) {
     auto asDrawn = [](const Bond& b) { return chemicalOrder(b) != b.order || b.stereo == BondStereo::Partial; };
     const auto ligands = hapticLigands(doc);
+    Document unattached = doc;  // each molecule is laid out by its own bonds, an η bond's centre a bare point
+    for (auto& a : unattached.atoms)
+        if (a.haptic) a.haptic = false, a.attachments.clear();
     const int n = int(doc.atoms.size());
     std::vector<int> comp(n, -1);
     int count = 0;
@@ -2833,7 +2873,7 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
         if (!wanted[c]) continue;
         std::vector<int> ids, drop;
         for (int i = 0; i < n; ++i) (comp[i] == c ? ids : drop).push_back(i);
-        Document frag = doc;
+        Document frag = unattached;
         frag.arrows.clear(), frag.texts.clear();
         frag.removeAtoms(drop);  // keeps order: frag atom k is doc atom ids[k]
         Document clean = cleanFragment(frag);
@@ -2948,7 +2988,8 @@ std::vector<Problem> checkStructure(const Document& doc) {
             out.push_back({QObject::tr("Unknown label \"%1\": drawn, but treated as an unknown group").arg(label), {i}});
     for (int i = 0; i < n; ++i)
         for (int j = i + 1; j < n; ++j)
-            if (QLineF(doc.atoms[i].pos, doc.atoms[j].pos).length() < 0.3 * kBondLength)
+            if (QLineF(doc.atoms[i].pos, doc.atoms[j].pos).length() < 0.3 * kBondLength &&
+                !isEtaPoint(doc.atoms[i]) && !isEtaPoint(doc.atoms[j]))
                 out.push_back({QObject::tr("Overlapping atoms: %1 and %2").arg(name(i), name(j)), {i, j}});
 
     auto mol = drawingMol(doc);
@@ -3341,6 +3382,7 @@ static std::vector<std::vector<std::string>> hoseCodes(const Document& doc, int 
     const int n = int(doc.atoms.size());
     std::vector<std::vector<std::string>> out(n);
     if (classes) classes->assign(n, -1);
+    const auto joined = doc.joined();
     std::vector<int> piece(n, -1);
     int pieces = 0;
     for (int i = 0; i < n; ++i) {
@@ -3350,7 +3392,7 @@ static std::vector<std::vector<std::string>> hoseCodes(const Document& doc, int 
         while (!todo.empty()) {
             const int a = todo.back();
             todo.pop_back();
-            for (int b : doc.neighbors(a))
+            for (int b : joined[a])
                 if (piece[b] < 0) piece[b] = pieces, todo.push_back(b);
         }
         ++pieces;

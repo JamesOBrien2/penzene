@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <set>
 
 static const auto& kStereo = kBondStereoNames;
 static const char* kPosition[] = {"auto", "left", "centre", "right"};
@@ -58,7 +59,7 @@ QByteArray Document::toJson() const {
         if (!a.attachments.empty()) {
             QJsonArray at;
             for (int i : a.attachments) at.append(i);
-            o["attachments"] = at;
+            o[isEtaPoint(a) ? "haptic" : "attachments"] = at;
         }
         if (a.group >= 0) o["group"] = a.group;
         if (a.hydrogens >= 0) o["hydrogens"] = a.hydrogens;
@@ -231,6 +232,16 @@ std::optional<Document> Document::fromJson(const QByteArray& data) {
             if (v.toInt(-1) < 0 || v.toInt(-1) >= n || v.toInt(-1) == i) return std::nullopt;
             doc.atoms[i].attachments.push_back(v.toInt());
         }
+    for (int i = 0; i < n; ++i) {
+        const QJsonValue haptic = root["atoms"][i]["haptic"];
+        if (haptic.isUndefined()) continue;
+        Atom& a = doc.atoms[i];
+        std::set<int> ids;
+        for (const auto& v : haptic.toArray()) ids.insert(v.toInt(-1));
+        if (a.z != 0 || !a.label.isEmpty() || !a.attachments.empty() || ids.size() < 2 ||
+            *ids.begin() < 0 || *ids.rbegin() >= n || ids.contains(i)) return std::nullopt;
+        a.haptic = true, a.attachments.assign(ids.begin(), ids.end());
+    }
     for (const auto& v : root["bonds"].toArray()) {
         auto o = v.toObject();
         Bond b{o["a"].toInt(-1), o["b"].toInt(-1), o["order"].toInt(1)};
@@ -417,6 +428,14 @@ void Document::removeAtom(int atom) {
 void Document::removeAtoms(const std::vector<int>& drop) {
     std::vector<int> remap(atoms.size(), 0);
     for (int i : drop) remap[i] = -1;
+    auto kept = [&](int i) { return remap[i] >= 0; };
+    for (int i = 0; i < int(atoms.size()); ++i) {
+        if (!isEtaPoint(atoms[i]) || !kept(i)) continue;
+        const auto& on = atoms[i].attachments;
+        const auto nbs = neighbors(i);
+        if (std::count_if(on.begin(), on.end(), kept) < std::min<int>(2, on.size()) ||
+            std::none_of(nbs.begin(), nbs.end(), kept)) remap[i] = -1;
+    }
     for (auto& t : texts) {  // a compound number whose atom goes takes the nearest of its molecule's that stays
         std::vector<int> todo{t.anchor};
         for (size_t k = 0; t.anchor >= 0 && remap[t.anchor] < 0 && k < todo.size(); ++k)
@@ -426,10 +445,10 @@ void Document::removeAtoms(const std::vector<int>& drop) {
                     if (remap[nb] == 0 && remap[t.anchor] < 0) t.anchor = nb;
                 }
     }
-    std::vector<Atom> kept;
+    std::vector<Atom> left;
     for (size_t i = 0; i < atoms.size(); ++i)
-        if (remap[i] != -1) remap[i] = int(kept.size()), kept.push_back(atoms[i]);
-    atoms = std::move(kept);
+        if (remap[i] != -1) remap[i] = int(left.size()), left.push_back(atoms[i]);
+    atoms = std::move(left);
     std::erase_if(bonds, [&](const Bond& b) { return remap[b.a] < 0 || remap[b.b] < 0; });
     for (auto& b : bonds) b.a = remap[b.a], b.b = remap[b.b];
     std::erase_if(fills, [&](const Fill& f) {
@@ -437,7 +456,7 @@ void Document::removeAtoms(const std::vector<int>& drop) {
     });
     for (auto& f : fills)
         for (int& i : f.atoms) i = remap[i];
-    for (auto& a : atoms) {  // a variable attachment keeps what's left of its atoms
+    for (auto& a : atoms) {  // an attachment point keeps what's left of its atoms
         std::erase_if(a.attachments, [&](int i) { return remap[i] < 0; });
         for (int& i : a.attachments) i = remap[i];
     }
@@ -459,6 +478,17 @@ void Document::removeAtoms(const std::vector<int>& drop) {
         }
     for (auto& t : texts)
         if (t.anchor >= 0) t.anchor = remap[t.anchor];  // -1 if gone: the number stays, free
+    centreEtaPoints();
+}
+
+void Document::centreEtaPoints() {
+    for (Atom& a : atoms) {
+        if (a.haptic && !isEtaPoint(a)) a.haptic = false, a.attachments.clear();  // relabelled: an atom like any other
+        if (!a.haptic) continue;
+        QPointF centre;
+        for (int i : a.attachments) centre += atoms[i].pos / double(a.attachments.size());
+        if (QPointF off = centre - a.pos; std::hypot(off.x(), off.y()) > 1e-6) a.pos = centre;  // rounding is no edit
+    }
 }
 
 // Direction pointing away from all of the atom's bonds: the bisector of the

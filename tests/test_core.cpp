@@ -2095,6 +2095,67 @@ TEST_CASE("substituted ring double bond points inside independent of direction (
     }
 }
 
+TEST_CASE("double bonds in a ring drawn in perspective keep a proportionate inner line (#757)") {
+    // Benzene with its heights scaled and sheared.
+    for (auto [flat, shear] : {std::pair{0.5, 0.28}, {0.35, 0.2}, {0.35, 0.0}}) {
+        Document ring;
+        for (int i = 0; i < 6; ++i) {
+            const QPointF p = dirAt(60 * i) * kBondLength;
+            ring.addAtom({p.x() + shear * p.y(), flat * p.y()});
+        }
+        for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
+        static const QRegularExpression polyline("points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
+        // Drawn at the exported scale: compare lengths and directions with the outline's own lines.
+        QList<QLineF> lines;
+        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(ring))); it.hasNext();) {
+            const auto m = it.next();
+            lines << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
+        }
+        REQUIRE(lines.size() == 9);
+        double spacing = 0;
+        for (int i = 0, k = 0; i < 6; ++i, ++k) {
+            if (i % 2) continue;
+            const QLineF bond = lines[k], line = lines[++k];
+            CHECK(line.length() / bond.length() == Catch::Approx(0.7).margin(0.01));
+            CHECK(std::abs(cross(unit(line.p2() - line.p1()), unit(bond.p2() - bond.p1()))) < 0.01);
+            const double apart = std::abs(cross(unit(bond.p2() - bond.p1()), line.p1() - bond.p1()));
+            CHECK(apart > 1.2);  // two lines, not one thick one
+            if (spacing) CHECK(apart == Catch::Approx(spacing).margin(0.02));
+            spacing = apart;
+        }
+    }
+}
+
+TEST_CASE("two wedges that meet at their wide ends share a mitred corner") {
+    for (double angle : {60., 90., 120., 150.})
+        for (double length : {1.0, 1.4})  // the two wedges need not be equally long
+            for (int mirror : {1, -1}) {
+                const double L = 14.4, t = qDegreesToRadians(angle) * mirror;
+                Document d;
+                d.atoms.resize(3);
+                d.atoms[0].pos = {L, 0}, d.atoms[2].pos = {L * length * std::cos(t), L * length * std::sin(t)};
+                d.bonds = {{0, 1, 1, BondStereo::Wedge}, {2, 1, 1, BondStereo::Wedge}};
+                INFO(angle << " " << length << " " << mirror);
+                std::vector<QPolygonF> wedges;
+                auto it = QRegularExpression(R"re(<polygon[^>]*points="([^"]+)")re").globalMatch(renderSvg(d));
+                while (it.hasNext()) {
+                    QPolygonF w;
+                    for (const QString& q : it.next().captured(1).split(' ', Qt::SkipEmptyParts))
+                        w << QPointF(q.section(',', 0, 0).toDouble(), q.section(',', 1, 1).toDouble());
+                    wedges.push_back(w);
+                }
+                REQUIRE(wedges.size() == 2);
+                REQUIRE(wedges[0].size() == 4);
+                REQUIRE(wedges[1].size() == 4);
+                // polygon order: narrow end, one wide corner, the atom, the other wide corner
+                for (int k : {1, 3}) {
+                    const QPointF c = wedges[0][k];
+                    const double near = std::min(QLineF(c, wedges[1][1]).length(), QLineF(c, wedges[1][3]).length());
+                    CHECK(near < 0.01);
+                }
+            }
+}
+
 TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or into a double bond (#509)") {
     const QPointF b(14.4, 0);
     const double k = 20;
@@ -3059,6 +3120,7 @@ TEST_CASE(".penz schema describes every field the app writes (#573)") {
     a.charge = 1, a.label = "Me", a.color = Qt::red, a.map = 1, a.lonePairs = 1, a.radicals = 1, a.partial = 1;
     a.isotope = 13, a.stereoGroup = StereoGroup::And, a.stereoGroupNumber = 1, a.attachments = {0, 2}, a.group = 0, a.standsFor = "N, O";
     d.bonds[0].stereo = BondStereo::Wedge, d.bonds[0].position = BondPosition::Left, d.bonds[0].color = Qt::red;
+    edit::addEtaBond(d, d.addAtom({0, -40}, 46), {0, 1});
     Arrow arrow;
     arrow.to = {50, 0}, arrow.bend = 5, arrow.color = Qt::red, arrow.dashed = arrow.behind = arrow.crossed = true;
     arrow.look = OrbitalLook::Shaded, arrow.head = 2, arrow.fromAt = {0, -1}, arrow.toAt = {1, 2}, arrow.group = 0;
@@ -3249,6 +3311,141 @@ TEST_CASE("eta complexes have chemical formula and mass without drawing centroid
     REQUIRE(chem::properties(clean));
     CHECK(chem::properties(clean)->formula == "C10H10Fe");
     CHECK_FALSE(chem::hrmsLine(clean, chem::Ion::M).isEmpty());
+}
+
+TEST_CASE("an eta bond holds the atoms it was given (#758)") {
+    Document allyl = *chem::fromSmiles("C=CC");
+    const int pd = allyl.addAtom(allyl.atoms[1].pos + QPointF(0, -30), 46), cl = allyl.addAtom(allyl.atoms[pd].pos + QPointF(0, -16), 17);
+    allyl.bonds.push_back({pd, cl});
+    CHECK(edit::contiguous(allyl, {0, 1, 2}));
+    CHECK_FALSE(edit::contiguous(allyl, {0, 2}));
+    const int bond = edit::addEtaBond(allyl, pd, {2, 0, 1});
+    const int point = allyl.bonds[bond].b;
+    auto centred = [](const Document& d, int p) {
+        QPointF c;
+        for (int i : d.atoms[p].attachments) c += d.atoms[i].pos / double(d.atoms[p].attachments.size());
+        return len(d.atoms[p].pos - c) < 0.01;
+    };
+    CHECK(allyl.bonds[bond].a == pd);
+    CHECK(isEtaPoint(allyl.atoms[point]));
+    CHECK(allyl.atoms[point].attachments == std::vector<int>{0, 1, 2});
+    CHECK(centred(allyl, point));
+
+    // C3H5PdCl, whether the allyl is drawn neutral or as its anion
+    Document anion = allyl;
+    anion.atoms[2].charge = -1;
+    for (const Document& d : {allyl, anion}) {
+        REQUIRE(chem::properties(d));
+        CHECK(chem::properties(d)->formula == "C3H5ClPd");
+        for (const auto& info : chem::atomInfo(d)) CHECK_FALSE(info.valenceError);
+    }
+    CHECK(edit::moleculeOf(allyl, pd).size() == allyl.atoms.size());
+
+    // saved, exchanged and copied as the same bond
+    CHECK(*Document::fromJson(allyl.toJson()) == allyl);
+    const auto back = chem::fromChemDraw(chem::toCdxml(allyl));
+    REQUIRE(back);
+    const auto it = std::find_if(back->atoms.begin(), back->atoms.end(), isEtaPoint);
+    REQUIRE(it != back->atoms.end());
+    CHECK(it->attachments.size() == 3);
+    CHECK(chem::properties(*back)->formula == "C3H5ClPd");
+    QByteArray partial = chem::toCdxml(allyl);  // a file that names only one atom it knows
+    const auto ids = partial.indexOf("Attachments=\"") + 13;
+    partial.replace(ids, partial.indexOf('"', ids) - ids, partial.mid(ids, partial.indexOf(' ', ids) - ids) + " 999");
+    const auto one = chem::fromChemDraw(partial);
+    REQUIRE(one);
+    CHECK(std::none_of(one->atoms.begin(), one->atoms.end(), isEtaPoint));
+    CHECK(Document::fromJson(one->toJson()));
+    Document two = allyl;
+    two.append(allyl);
+    CHECK(two.atoms[point + allyl.atoms.size()].attachments == std::vector<int>{6, 7, 8});
+
+    // follows its atoms through edits and Clean
+    Document moved = allyl;
+    moved.atoms[0].pos += QPointF(-6, 9);
+    edit::followAnchors(allyl, moved);
+    CHECK(moved.atoms[point].pos != allyl.atoms[point].pos);
+    CHECK(centred(moved, point));
+    const Document clean = chem::clean2D(moved);
+    CHECK(clean.atoms.size() == allyl.atoms.size());
+    CHECK(centred(clean, point));
+
+    // keeps what's left of its atoms, until one or the metal goes
+    Document less = allyl;
+    less.removeAtoms({0});
+    CHECK(less.atoms.size() == 5);
+    CHECK(less.atoms[4].attachments == std::vector<int>{0, 1});
+    CHECK(centred(less, 4));
+    less.removeAtoms({0});
+    CHECK(std::none_of(less.atoms.begin(), less.atoms.end(), isEtaPoint));
+    Document bare = allyl;
+    bare.removeAtoms({pd});
+    CHECK(std::none_of(bare.atoms.begin(), bare.atoms.end(), isEtaPoint));
+    Document unbound = allyl;
+    unbound.removeBond(bond);
+    CHECK(unbound.atoms.size() == 5);
+    CHECK(chem::properties(unbound)->formula == "C3H6ClPd");
+}
+
+TEST_CASE("eta bonds to part of a ring keep its hydrogens (#758)") {
+    for (const auto& [smiles, on, formula] : {std::tuple{"C=C", std::vector<int>{0, 1}, "C2H4Pd"},
+                                              {"c1ccccc1", {1, 2, 3}, "C6H6Pd"},
+                                              {"c1ccccc1", {0, 1, 2, 3, 4, 5}, "C6H6Pd"}}) {
+        Document d = *chem::fromSmiles(smiles);
+        edit::addEtaBond(d, d.addAtom({0, -40}, 46), on);
+        REQUIRE(chem::properties(d));
+        CHECK(chem::properties(d)->formula == formula);
+        for (const auto& info : chem::atomInfo(d)) CHECK_FALSE(info.valenceError);
+    }
+    Document ferrocene;
+    const int fe = ferrocene.addAtom({0, 0}, 26);
+    for (double y : {-30., 30.}) {
+        Document cp = *chem::fromSmiles("[CH-]1C=CC=C1");
+        for (Atom& a : cp.atoms) a.pos += QPointF(0, y);
+        const int first = int(ferrocene.atoms.size());
+        ferrocene.append(cp);
+        edit::addEtaBond(ferrocene, fe, {first, first + 1, first + 2, first + 3, first + 4});
+    }
+    CHECK(chem::properties(ferrocene)->formula == "C10H10Fe");
+}
+
+TEST_CASE("an eta bond leaves the bonds it is drawn to whole (#758)") {
+    auto lines = [](const Document& d) { return renderSvg(d).count("<polyline"); };
+    Document ethene;
+    ethene.atoms = {{{-7.2, 0}}, {{7.2, 0}}, {{0, -30}, 46}};
+    ethene.bonds = {{0, 1, 2}};
+    const auto whole = lines(ethene);
+    Document held = ethene;
+    edit::addEtaBond(held, 2, {0, 1});
+    held.atoms[1].pos.ry() += 0.5, held.atoms[0].pos.ry() -= 0.5;
+    held.centreEtaPoints();
+    CHECK(lines(held) == whole + 1);
+    Document crossed = ethene;  // any other bond still passes in front
+    crossed.bonds.push_back({2, crossed.addAtom({0, 10}, 17)});
+    CHECK(lines(crossed) > whole + 1);
+}
+
+TEST_CASE("a damaged eta bond is refused on opening (#758)") {
+    const Document d = [] {
+        Document e = *chem::fromSmiles("C=C");
+        edit::addEtaBond(e, e.addAtom({0, -40}, 46), {0, 1});
+        return e;
+    }();
+    QJsonObject root = QJsonDocument::fromJson(d.toJson()).object();
+    auto with = [&](const QJsonArray& ids) {
+        QJsonArray atoms = root["atoms"].toArray();
+        QJsonObject point = atoms[3].toObject();
+        point["haptic"] = ids, atoms[3] = point;
+        QJsonObject r = root;
+        r["atoms"] = atoms;
+        return bool(Document::fromJson(QJsonDocument(r).toJson()));
+    };
+    CHECK(with({0, 1}));
+    CHECK_FALSE(with({0}));
+    CHECK_FALSE(with({0, 0}));
+    CHECK_FALSE(with({0, 9}));
+    CHECK_FALSE(with({0, 3}));
+    CHECK_FALSE(with({0, -1}));
 }
 
 TEST_CASE("eta recognition keeps real wildcard atoms and original drawing indices (#619)") {

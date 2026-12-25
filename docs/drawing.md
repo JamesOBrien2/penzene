@@ -54,6 +54,8 @@ Caffeine from one click and twelve keys, step by step: [Caffeine from the keyboa
 
 - `1 2 3` set the order; `2` on a double bond moves its second line to the other side, and `l c r`
   place it left, centred or right.
+- In a ring drawn in perspective (flattened, as under a metal) the second lines tilt with the ring, so
+  they stay in proportion to their bonds.
 - `w` / `h` wedge and hash (again to flip); `b` bold, `d` dashed, `y` wavy.
 - `i` makes a bond an **interaction** (dotted: hydrogen bonds, contacts, coordination), and `p` / `P`
   a **partial** bond (dashed single or solid + dashed: bonds forming or breaking in a transition
@@ -108,7 +110,8 @@ erases one object. Neighbours left without bonds are removed too, as with a clic
 - Drag to select, or Alt+drag from empty space to draw a loop round what you want; double-click selects a whole molecule. Drag a selection to move it, and drop an
   atom on another to merge them.
 - With one atom selected in each of two structures, **Structure → Join Fragments** (Ctrl/Cmd+J)
-  bonds them into one.
+  bonds them into one. With a metal and two or more neighbouring atoms of its ligand selected, it draws
+  an η bond to those atoms' centre (an η²-alkene or η³-allyl, say) that follows them when they move.
 - The arrow keys nudge a selection (Shift for 10 points). Ctrl+arrow duplicates it across the next
   reaction arrow.
 - **Rotate:** drag the round handle above a selection (Shift turns in 15° steps; Ctrl lands it square to the
