@@ -133,6 +133,11 @@ class Document:
         Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style takes it (since 2.1): style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)
         """
 
+    def add_eta_bond(self, metal: int, atoms: Sequence[int], style: str = 'none') -> int:
+        """
+        Bond a metal to two or more neighbouring atoms of a ligand together (an η²-alkene, η³-allyl, η⁵-Cp or part of a ring), drawn to their centre in a style as set_bond_style takes it. Returns the bond's index. The centre is a bare point added at the end of atoms: it follows its atoms and isn't counted in the formula. A neutral carbon among them with only single bonds, such as the CH2 of an allyl drawn C=C-C, gives up one H to the metal, whatever the style. (since 2.1)
+        """
+
     def bond_between(self, a: int, b: int) -> int | None:
         """
         Index of the bond joining atoms a and b in either order, or None if unbonded (including a == b). Invalid atom indices raise IndexError. Look up again after removing atoms or bonds, which reindexes them. (since 2.1)

@@ -58,6 +58,10 @@ Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style take
 
 Brackets around atoms, square or round, with a subscript label at the bottom right (n) and a superscript at the top right (‡, •+). Returns its index. (since 2.0)
 
+### `add_eta_bond(self, metal: int, atoms: collections.abc.Sequence[int], style: str = 'none') -> int`
+
+Bond a metal to two or more neighbouring atoms of a ligand together (an η²-alkene, η³-allyl, η⁵-Cp or part of a ring), drawn to their centre in a style as set_bond_style takes it. Returns the bond's index. The centre is a bare point added at the end of atoms: it follows its atoms and isn't counted in the formula. A neutral carbon among them with only single bonds, such as the CH2 of an allyl drawn C=C-C, gives up one H to the metal, whatever the style. (since 2.1)
+
 ### `add_fill(self, atoms: collections.abc.Sequence[int], color: str) -> int`
 
 Shade a ring under its bonds, as the app's ring fill: its atoms (a ring's are put in ring order; otherwise they are the polygon's corners in the order given) and a colour name or hex, usually with alpha ("#4de69f00"). Filling the same atoms again recolours that fill. Returns its index. (since 2.1)

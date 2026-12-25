@@ -295,6 +295,23 @@ NB_MODULE(_penzene, m) {
             "Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style takes it (since 2.1): "
             "style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)")
         .def(
+            "add_eta_bond",
+            [](Document& d, int metal, std::vector<int> atoms, const std::string& style) {
+                atomAt(d, metal);
+                if (atoms.empty()) throw nb::value_error("an eta bond needs at least two atoms");
+                atoms = selectedAtoms(d, std::move(atoms));
+                if (atoms.size() < 2) throw nb::value_error("an eta bond needs at least two atoms");
+                if (std::binary_search(atoms.begin(), atoms.end(), metal)) throw nb::value_error("the metal is one of the atoms");
+                if (!edit::contiguous(d, atoms)) throw nb::value_error("the atoms must be bonded to one another in one run");
+                return edit::addEtaBond(d, metal, std::move(atoms), bondStyle(style, 1));
+            },
+            "metal"_a, "atoms"_a, "style"_a = "none",
+            "Bond a metal to two or more neighbouring atoms of a ligand together (an η²-alkene, η³-allyl, η⁵-Cp or part of a "
+            "ring), drawn to their centre in a style as set_bond_style takes it. Returns the bond's index. The centre is a "
+            "bare point added at the end of atoms: it follows its atoms and isn't counted in the formula. A neutral "
+            "carbon among them with only single bonds, such as the CH2 of an allyl drawn C=C-C, gives up one H to the "
+            "metal, whatever the style. (since 2.1)")
+        .def(
             "bond_between",
             [](Document& d, int a, int b) -> std::optional<int> {
                 atomAt(d, a), atomAt(d, b);
@@ -311,6 +328,7 @@ NB_MODULE(_penzene, m) {
                 Document next = d;
                 if (!edit::applyLabel(next, atom, qs(label), generic))
                     throw nb::value_error(("not an element, abbreviation or SMILES: " + label).c_str());
+                next.centreEtaPoints();
                 d = next;
             },
             "atom"_a, "label"_a, "generic"_a = false,
@@ -557,6 +575,7 @@ NB_MODULE(_penzene, m) {
                     h = edit::hotkey(d, h, QString(k));
                     if (!h.valid()) throw nb::value_error(("not a hotkey here: " + QString(k).toStdString()).c_str());
                 }
+                d.centreEtaPoints();
                 return std::make_tuple(h.atom, h.bond);
             },
             "atom"_a, "keys"_a, "bond"_a = nb::none(),

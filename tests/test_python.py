@@ -526,6 +526,32 @@ if importlib.util.find_spec("jsonschema"):
             jsonschema.validate(json.load(f), schema)
         jsonschema.validate(json.loads(pz.read(path).to_json()), schema)
 
+# An η bond holds the atoms it was given and follows them (#758).
+allyl = pz.from_smiles("C=CC")
+pd = allyl.add_atom("Pd", allyl.atoms[1].x, allyl.atoms[1].y - 30)
+allyl.add_bond(pd, allyl.add_atom("Cl", allyl.atoms[pd].x, allyl.atoms[pd].y - 16))
+eta = allyl.add_eta_bond(pd, [0, 1, 2])
+assert eta == len(allyl.bonds) - 1 and allyl.bonds[eta].a == pd and allyl.formula == "C3H5ClPd"
+point = allyl.bonds[eta].b
+allyl.set_position(0, allyl.atoms[0].x - 6, allyl.atoms[0].y + 9)
+at = [(a.x, a.y) for a in allyl.atoms]
+assert all(abs(at[point][k] - sum(at[i][k] for i in range(3)) / 3) < 1e-6 for k in (0, 1))
+assert pz.from_json(allyl.to_json()).to_json() == allyl.to_json()
+for args, error in (((pd, [0]), ValueError), ((pd, []), ValueError), ((pd, [0, 2]), ValueError), ((pd, [0, 1, pd]), ValueError),
+                    ((pd, [0, 1], "zigzag"), ValueError), ((pd, [0, 99]), IndexError), ((99, [0, 1]), IndexError)):
+    before = allyl.to_json()
+    try:
+        allyl.add_eta_bond(*args)
+    except error:
+        assert allyl.to_json() == before
+    else:
+        raise AssertionError(f"add_eta_bond{args} was accepted")
+labelled = pz.from_json(allyl.to_json())
+labelled.set_label(point, "O")  # no longer a centre: an oxygen on the metal, in the file too
+assert labelled.formula == pz.from_json(labelled.to_json()).formula == "C3H7ClOPd"
+allyl.remove_bonds([eta])
+assert allyl.formula == "C3H6ClPd"
+
 # Labels created and changed through Python retain the renderer's bond clearance (#735).
 labels = pz.Document()
 centre = labels.add_atom("C", 0, 0)

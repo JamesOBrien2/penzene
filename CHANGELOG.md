@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- A metal can be bonded to a chosen run of neighbouring atoms (an η²-alkene, an η³-allyl, three atoms of a ring): Python's `add_eta_bond(metal, atoms)`, or select them and choose Structure → Join Fragments. The bond meets the atoms' centre, follows them and is saved with the drawing (#758).
 - Clean lays out a transition state's ring through its partial bonds, and Python's `add_bond` takes `style="partial"`, so an S–H···N or S–H···O=C ring needs no stand-in atoms (#744).
 - Python's `Document.style_settings` returns the current style's measurements and takes a partial dict, so one setting such as `scriptScale` can change without writing a full style (#732).
 - Python can colour atoms and bonds with `set_color` and shade rings with `add_fill`; `Atom.color` and `Bond.color` read them back (#731).
