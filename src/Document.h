@@ -71,7 +71,9 @@ struct Atom {
     int stereoGroupNumber = 0;  // n of &n / orn
     QString standsFor;  // a variable label's meaning ("N, O, S"; "H, Me, OMe"), shown in its molecule's legend
     // A variable attachment: this bare point (z 0, no label) stands for a bond to any one of these atoms.
+    // With `haptic` it is instead the centre of all of them, for a metal bound to them together (η², η³…).
     std::vector<int> attachments;
+    bool haptic = false;
     int group = -1;  // Arrange → Group (#410): objects sharing an id act as one; -1 = none
     // Hydrogens as typed on a ligand ("NH3", "OH2" bonded to a metal), which can't be
     // told from an amide or hydroxide by valence alone; -1 = implicit, as everywhere else.
@@ -85,6 +87,9 @@ struct Bond {
     BondPosition position = BondPosition::Auto;
     QColor color;
 };
+
+// The centre a metal's η bond is drawn to: not an atom, and always at the mean of its attachments.
+inline bool isEtaPoint(const Atom& a) { return a.haptic && !a.attachments.empty() && a.z == 0 && a.label.isEmpty(); }
 
 QString stereoGroupTag(const Atom& a);  // as drawn and saved: "abs", "&1", "or2"; "" for none
 
@@ -201,11 +206,13 @@ struct Document {
     std::vector<int> neighbors(int atom) const;
     // Each atom's bond indices, for loops over every atom (neighbors() scans all the bonds).
     std::vector<std::vector<int>> bondsAt() const;
-    std::vector<std::vector<int>> joined() const;  // each atom's bonded atoms, and a variable attachment's
+    std::vector<std::vector<int>> joined() const;  // each atom's bonded atoms, and an attachment point's
     QPointF awayDirection(int atom) const;  // bisects the widest gap between its bonds
     void removeBond(int bond);  // also drops endpoints left isolated
     void removeAtom(int atom);  // also drops neighbours left isolated, as removeBond does
-    void removeAtoms(const std::vector<int>& atoms);  // also drops their bonds
+    // Also drops their bonds, and any η bond's centre left without its bond or with fewer than two atoms.
+    void removeAtoms(const std::vector<int>& atoms);
+    void centreEtaPoints();  // back onto their atoms, wherever those have moved; one given a label becomes an atom
 };
 
 // A file's pages, the tabs along the bottom of the window. Version 2 (#404):
@@ -225,7 +232,7 @@ inline bool operator==(const Atom& x, const Atom& y) {
     return x.pos == y.pos && x.z == y.z && x.charge == y.charge && x.label == y.label && x.color == y.color &&
            x.map == y.map && x.lonePairs == y.lonePairs && x.radicals == y.radicals && x.partial == y.partial &&
            x.isotope == y.isotope && x.stereoGroup == y.stereoGroup && x.stereoGroupNumber == y.stereoGroupNumber &&
-           x.standsFor == y.standsFor && x.attachments == y.attachments && x.group == y.group &&
+           x.standsFor == y.standsFor && x.attachments == y.attachments && x.haptic == y.haptic && x.group == y.group &&
            x.hydrogens == y.hydrogens;
 }
 inline bool operator==(const Bond& x, const Bond& y) {

@@ -1114,13 +1114,22 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
     std::vector<int> byLeft(nb);
     std::iota(byLeft.begin(), byLeft.end(), 0);
     std::sort(byLeft.begin(), byLeft.end(), [&](int i, int j) { return box[i].left() < box[j].left(); });
+    // An η bond ends on the bonds of the atoms it holds: neither passes in front of the other.
+    auto holds = [&](const Bond& eta, const Bond& b) {
+        for (int end : {eta.a, eta.b}) {
+            const Atom& point = doc.atoms[end];
+            auto on = [&](int i) { return std::find(point.attachments.begin(), point.attachments.end(), i) != point.attachments.end(); };
+            if (isEtaPoint(point) && on(b.a) && on(b.b)) return true;
+        }
+        return false;
+    };
     std::vector<std::vector<QPointF>> gaps(nb);
     for (int k = 0; k < nb; ++k)
         for (int m = k + 1; m < nb && box[byLeft[m]].left() <= box[byLeft[k]].right(); ++m) {
             const int i = std::min(byLeft[k], byLeft[m]), j = std::max(byLeft[k], byLeft[m]);
             if (box[i].top() > box[j].bottom() || box[j].top() > box[i].bottom()) continue;
             const Bond &x = doc.bonds[i], &y = doc.bonds[j];
-            if (x.a == y.a || x.a == y.b || x.b == y.a || x.b == y.b) continue;
+            if (x.a == y.a || x.a == y.b || x.b == y.a || x.b == y.b || holds(x, y) || holds(y, x)) continue;
             QPointF at;
             if (QLineF(doc.atoms[x.a].pos, doc.atoms[x.b].pos).intersects(QLineF(doc.atoms[y.a].pos, doc.atoms[y.b].pos), &at) ==
                 QLineF::BoundedIntersection)

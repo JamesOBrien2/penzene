@@ -131,6 +131,7 @@
         "stereoGroup": {"type": "string", "pattern": "^(abs|&[1-9][0-9]{0,3}|or[1-9][0-9]{0,3})$", "description": "Enhanced stereo group of a stereocentre: abs (as drawn), &n (a mixture of it and its mirror image) or orn (one of the two, unknown which)."},
         "standsFor": {"type": "string", "description": "What a variable label (X, R1) stands for, such as \"N, O, S\" or \"H, Me, OMe\"; shown in its molecule's legend, and a query atom list in MOL and SMARTS when every entry is an element."},
         "attachments": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Variable attachment: this bare point (z 0) stands for a bond to any one of these atoms (indices)."},
+        "haptic": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}, "description": "η bond: this bare point (z 0) is the centre of these atoms (indices), all bound together to the metal it is bonded to. Not an atom of the molecule."},
         "group": {"$ref": "#/$defs/group"},
         "hydrogens": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Hydrogens as typed on a ligand bonded to a metal (NH3, OH2); left out, they are implicit."}
       }

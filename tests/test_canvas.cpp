@@ -3157,6 +3157,33 @@ TEST_CASE("Structure → Join Fragments bonds two selected atoms from different 
     canvas->setSelection({0, 3});
     join->trigger();
     CHECK(canvas->document().bonds.size() == 3);  // one fragment: nothing to join
+
+    canvas->setDocumentSilently(*chem::fromSmiles("C=CC.[Pd]"));  // a metal and a run of atoms: an η bond (#758)
+    canvas->setSelection({0, 2, 3});
+    join->trigger();
+    CHECK(canvas->document().atoms.size() == 4);  // the two ends aren't neighbours
+    canvas->setSelection({0, 1, 2, 3});
+    join->trigger();
+    REQUIRE(canvas->document().atoms.size() == 5);
+    CHECK(canvas->document().atoms[4].attachments == std::vector<int>{0, 1, 2});
+    CHECK(isEtaPoint(canvas->document().atoms[4]));
+    CHECK(canvas->document().bondBetween(3, 4) >= 0);
+    stack->undo();
+    CHECK(canvas->document().atoms.size() == 4);
+    stack->redo();
+    CHECK(isEtaPoint(canvas->document().atoms[4]));
+
+    auto trigger = [&](QKeySequence::StandardKey key) {
+        for (auto* a : w.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(key)) return a->trigger();
+        FAIL("no such action");
+    };
+    canvas->selectAll();
+    trigger(QKeySequence::Copy);
+    trigger(QKeySequence::Paste);
+    REQUIRE(canvas->document().atoms.size() == 10);
+    CHECK(isEtaPoint(canvas->document().atoms[9]));
+    CHECK(canvas->document().atoms[9].attachments == std::vector<int>{5, 6, 7});
 }
 
 TEST_CASE("keyboard: G picks atoms one by one, > draws a curved arrow, no mouse needed (#541)") {
