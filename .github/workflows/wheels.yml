@@ -12,6 +12,11 @@ on:
   pull_request:
     paths: ['.github/workflows/wheels.yml', 'pyproject.toml', 'python/**', 'CMakeLists.txt', 'THIRD_PARTY_LICENSES.md', 'cmake/bundle-libstdcxx.py', 'cmake/build-rdkit.sh', 'cmake/check-no-chemdraw.sh']
 
+# A new push to a PR replaces its running build; tags and manual runs always finish.
+concurrency:
+  group: wheels-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   wheel:
     strategy:
