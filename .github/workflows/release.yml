@@ -15,7 +15,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {runner: macos-14, arch: arm64}          # Apple silicon
+          - {runner: macos-15, arch: arm64}          # Apple silicon
           - {runner: macos-15-intel, arch: x86_64}   # Intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150   # 45 once RDKit comes from the cache
@@ -41,6 +41,7 @@ jobs:
         shell: bash
         run: pixi run bash cmake/build-rdkit.sh rdkit-prefix
       - run: pixi run build
+        env: {MACOSX_DEPLOYMENT_TARGET: '14.0'}   # else the app needs the runner's own macOS
       - name: Bundle
         run: |
           mkdir dist && cp -R build/bin/penzene.app dist/

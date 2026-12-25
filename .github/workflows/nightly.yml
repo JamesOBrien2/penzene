@@ -21,7 +21,7 @@ jobs:
         run: PYTHONPATH=build/python pixi run python tests/fuzz.py --seed ${{ github.run_number }} --trials 100000
 
   asan:
-    runs-on: macos-14   # Apple clang's AddressSanitizer; leak checking isn't supported on arm64
+    runs-on: macos-15   # Apple clang's AddressSanitizer; leak checking isn't supported on arm64
     timeout-minutes: 90
     env: {QT_QPA_PLATFORM: offscreen, ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1'}
     steps:

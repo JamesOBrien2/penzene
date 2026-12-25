@@ -12,11 +12,12 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.os }}
+    # The rule protecting main requires a check called macos-14; GitHub has retired that runner, not the name.
+    name: ${{ matrix.os == 'macos-15' && 'macos-14' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14, windows-2022]
+        os: [ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
