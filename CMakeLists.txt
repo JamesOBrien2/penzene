@@ -163,6 +163,11 @@ add_executable(penzene_tests tests/test_core.cpp tests/test_canvas.cpp)
 # GuiPrivate: tests inject input the way the window system does (QWindowSystemInterface).
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 target_link_libraries(penzene_tests PRIVATE penzene_ui Qt6::Test Qt6::GuiPrivate Catch2::Catch2WithMain)
+# The two test files are most of the wait after an edit. Only the tests' own code goes unoptimized:
+# the libraries they exercise are built as they ship.
+if(NOT MSVC)
+    target_compile_options(penzene_tests PRIVATE -O0)
+endif()
 # A tiny made-up language ("xx"), to test that a translation is found and applied.
 qt_add_lrelease(TS_FILES tests/data/penzene_xx.ts LRELEASE_TARGET penzene_tests_lrelease NO_GLOBAL_TARGET
                 QM_OUTPUT_DIRECTORY test-i18n QM_FILES_OUTPUT_VARIABLE test_qm)
