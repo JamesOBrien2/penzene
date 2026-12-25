@@ -523,14 +523,21 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
         p.drawPath(wave);
         return;
     }
-    // Mitre a bold single bond against ordinary single bonds at bare junctions.
+    // Whether a bond's main line runs from atom to atom: a single bond, or a double with its second line to one side.
+    auto onAxis = [&](const Bond& o) { return o.order == 1 || (o.order == 2 && doubleBondSide(doc, o, at) != 0); };
+    // ... and that line is drawn at the ordinary width (a dashed or partial double breaks only its second line).
+    auto plain = [&](const Bond& o) {
+        return onAxis(o) && (o.stereo == BondStereo::None ||
+                             (o.order == 2 && (o.stereo == BondStereo::Dashed || o.stereo == BondStereo::Partial)));
+    };
+    // Mitre a bold bond's main line against the plain lines it meets at bare junctions.
     // Each side meets the corresponding edge of its nearest neighbour. Limit
     // the intersection to avoid spikes at near-collinear or very short bonds.
     QPointF ends[2][2] = {{a + n * st.boldWidth / 2, a - n * st.boldWidth / 2},
                           {e + n * st.boldWidth / 2, e - n * st.boldWidth / 2}};
     bool mitred[2] = {false, false};
     QPointF join[2] = {a, e};
-    if (b.stereo == BondStereo::Bold && b.order == 1) {
+    if (b.stereo == BondStereo::Bold && onAxis(b)) {
         for (int end = 0; end < 2; ++end) {
             const int atom = end ? b.b : b.a;
             const QPointF c = end ? pb : pa, tip = end ? e : a, out = end ? -d : d;
@@ -547,7 +554,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
                 for (int pass = 0; pass < 2 && !found; ++pass) {
                     for (int k : at[atom]) {
                         const Bond& o = doc.bonds[k];
-                        if (std::minmax(o.a, o.b) == std::minmax(b.a, b.b) || o.order != 1 || o.stereo != BondStereo::None) continue;
+                        if (std::minmax(o.a, o.b) == std::minmax(b.a, b.b) || !plain(o)) continue;
                         const QPointF v = unit(doc.atoms[o.a == atom ? o.b : o.a].pos - c);
                         const double cr = cross(out, v), alignment = QPointF::dotProduct(out, v);
                         if (std::abs(cr) < 1e-5 || (pass == 0 && cr * localSide <= 0) || alignment <= best) continue;
@@ -584,7 +591,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
         double from = 0;
         auto segment = [&](double first, double last) {
             if ((last - first) * length < least) return;
-            if (b.stereo == BondStereo::Bold && b.order == 1 && main && (mitred[0] || mitred[1])) {
+            if (b.stereo == BondStereo::Bold && main && (mitred[0] || mitred[1])) {
                 QPolygonF polygon{ends[0][0]};
                 if (mitred[0]) polygon << join[0];
                 polygon << ends[0][1] << ends[1][1];
@@ -676,7 +683,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
         for (int other : at[end]) {
             const Bond& o = doc.bonds[other];
             if (std::minmax(o.a, o.b) == std::minmax(b.a, b.b)) continue;  // this bond (b may be a copy)
-            if (b.order == 1 && mitred[end == b.a ? 0 : 1] && o.order == 1 && o.stereo == BondStereo::None) continue;
+            if (mitred[end == b.a ? 0 : 1] && plain(o)) continue;
             const QPointF dir = unit(doc.atoms[o.a == end ? o.b : o.a].pos - c);
             const double w = st.boldWidth / 2, w2 = o.stereo == BondStereo::Bold ? w : pen.widthF() / 2;
             std::vector<QPointF> quad{c + perp(out) * w, c - perp(out) * w, c + perp(dir) * w2, c - perp(dir) * w2};
