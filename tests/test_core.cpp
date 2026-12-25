@@ -2126,6 +2126,36 @@ TEST_CASE("double bonds in a ring drawn in perspective keep a proportionate inne
     }
 }
 
+TEST_CASE("two wedges that meet at their wide ends share a mitred corner") {
+    for (double angle : {60., 90., 120., 150.})
+        for (double length : {1.0, 1.4})  // the two wedges need not be equally long
+            for (int mirror : {1, -1}) {
+                const double L = 14.4, t = qDegreesToRadians(angle) * mirror;
+                Document d;
+                d.atoms.resize(3);
+                d.atoms[0].pos = {L, 0}, d.atoms[2].pos = {L * length * std::cos(t), L * length * std::sin(t)};
+                d.bonds = {{0, 1, 1, BondStereo::Wedge}, {2, 1, 1, BondStereo::Wedge}};
+                INFO(angle << " " << length << " " << mirror);
+                std::vector<QPolygonF> wedges;
+                auto it = QRegularExpression(R"re(<polygon[^>]*points="([^"]+)")re").globalMatch(renderSvg(d));
+                while (it.hasNext()) {
+                    QPolygonF w;
+                    for (const QString& q : it.next().captured(1).split(' ', Qt::SkipEmptyParts))
+                        w << QPointF(q.section(',', 0, 0).toDouble(), q.section(',', 1, 1).toDouble());
+                    wedges.push_back(w);
+                }
+                REQUIRE(wedges.size() == 2);
+                REQUIRE(wedges[0].size() == 4);
+                REQUIRE(wedges[1].size() == 4);
+                // polygon order: narrow end, one wide corner, the atom, the other wide corner
+                for (int k : {1, 3}) {
+                    const QPointF c = wedges[0][k];
+                    const double near = std::min(QLineF(c, wedges[1][1]).length(), QLineF(c, wedges[1][3]).length());
+                    CHECK(near < 0.01);
+                }
+            }
+}
+
 TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or into a double bond (#509)") {
     const QPointF b(14.4, 0);
     const double k = 20;

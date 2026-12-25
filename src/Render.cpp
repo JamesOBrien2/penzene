@@ -431,10 +431,13 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
     // A wedge's wide end at a bare atom lies along the bonds beside it rather than jutting past them.
     // Each side runs to the drawn line of the bond nearest it on that side (a double bond's nearer
     // line, so it doesn't overlap it); a side with no bond of its own follows the other side's bond, inward only.
+    // Two wide ends that meet share a mitre: each side runs to the matching edge of the other wedge.
     QPointF corner[2] = {e + n * st.wedgeWidth / 2, e - n * st.wedgeWidth / 2};
     if ((b.stereo == BondStereo::Wedge || b.stereo == BondStereo::Hash) && !labeled[b.b]) {
         std::optional<QPointF> dir[2];  // each side's bond direction,
         QPointF on[2];                  // and a point on its nearer line
+        std::optional<QPointF> far[2];  // the outer edge of a bond that also ends wide here
+        QPointF farOn[2];
         for (int s : {0, 1}) {
             double back = -2;
             for (int k : at[b.b]) {
@@ -452,15 +455,23 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
                     off = side == 0 ? gap / 2 : QPointF::dotProduct(second, q) > 0 ? gap : 0;
                 }
                 dir[s] = v, on[s] = pb + q * off;
+                far[s].reset();
+                if (o.b == b.b && (o.stereo == BondStereo::Wedge || o.stereo == BondStereo::Hash)) {
+                    if (QPointF::dotProduct(q, d) > 0) q = -q;  // into the angle between the two
+                    const QPointF start = doc.atoms[nb].pos - v * (labeled[nb] ? trim(nb, -v) : 0);
+                    on[s] = pb + q * st.wedgeWidth / 2, farOn[s] = pb - q * st.wedgeWidth / 2;
+                    dir[s] = on[s] - start, far[s] = farOn[s] - start;
+                }
             }
         }
         for (int s : {0, 1}) {
             const bool own = bool(dir[s]);
-            const std::optional<QPointF> u = own ? dir[s] : dir[1 - s];
+            const bool mitre = !own && far[1 - s];
+            const std::optional<QPointF> u = own ? dir[s] : mitre ? far[1 - s] : dir[1 - s];
             const QPointF side = corner[s] - a;
             if (!u || std::abs(cross(side, *u)) < 1e-9) continue;
-            const double t = cross((own ? on[s] : pb) - a, *u) / cross(side, *u);
-            if (t > 0.5 && t < (own ? kWedgeReach : 1)) corner[s] = a + side * t;
+            const double t = cross((own ? on[s] : mitre ? farOn[1 - s] : pb) - a, *u) / cross(side, *u);
+            if (t > 0.5 && t < (own || mitre ? kWedgeReach : 1)) corner[s] = a + side * t;
         }
     }
     if (b.stereo == BondStereo::Wedge) {
