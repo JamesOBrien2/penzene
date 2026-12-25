@@ -394,6 +394,100 @@ static std::optional<TiltedRing> tiltedRing(const Document& doc, const std::vect
     return TiltedRing{centre, 2 * std::sqrt(2 * (mean + off)) * std::sin(std::numbers::pi / n), flat};
 }
 
+constexpr double kCircle = 0.62;  // an aromatic circle, as a fraction of the ring's inner radius
+// How a π system held by a metal is drawn (IUPAC 2008, GR-1.7.2): an allyl or other odd run, and a whole ring,
+// as single bonds with a curve along them, since no one pattern of double bonds describes it. Evens (an alkene,
+// a diene) keep their double bonds, as does a run whose bonds have a style of their own (partial, dashed).
+struct EtaCurve {
+    std::vector<int> bonds;  // drawn single
+    QPainterPath path;
+    QPointF end;  // where the metal's bond meets the curve
+};
+static std::optional<EtaCurve> etaCurve(const Document& doc, const Atom& point, const DrawingStyle& st, const BondsAt& at,
+                                       const std::vector<bool>& labeled) {
+    const auto& held = point.attachments;
+    const int m = int(held.size());
+    if (m < 3) return std::nullopt;
+    auto inside = [&](const std::vector<int>& set, int i) { return std::find(set.begin(), set.end(), i) != set.end(); };
+    // The set's bonds, if there are `count` of them, all plain or bold, and `doubles` are double with no other
+    // double bond at its atoms.
+    auto delocalised = [&](const std::vector<int>& set, int count, int doubles) {
+        std::vector<int> bonds;
+        for (int i : set)
+            for (int k : at[i]) {
+                const Bond& b = doc.bonds[k];
+                const bool within = inside(set, b.a) && inside(set, b.b);
+                if (!within && b.order > 1) return std::vector<int>{};
+                if (!within || b.a != i) continue;
+                if (b.order > 2 || (b.stereo != BondStereo::None && b.stereo != BondStereo::Bold &&
+                                    (b.order > 1 || (b.stereo != BondStereo::Wedge && b.stereo != BondStereo::Hash))))
+                    return std::vector<int>{};
+                bonds.push_back(k), doubles -= b.order == 2;
+            }
+        return int(bonds.size()) == count && !doubles ? bonds : std::vector<int>{};
+    };
+    auto pos = [&](int i) { return doc.atoms[i].pos; };
+    if (auto bonds = delocalised(held, m - 1, m / 2); m % 2 && !bonds.empty()) {
+        std::vector<int> run;  // from end to end
+        for (int i : held) {
+            const auto nbs = neighbors(doc, at, i);
+            const auto n = std::count_if(nbs.begin(), nbs.end(), [&](int j) { return inside(held, j); });
+            if (n > 2) return std::nullopt;
+            if (n == 1 && run.empty()) run.push_back(i);
+        }
+        for (size_t k = 0; k < run.size(); ++k)
+            for (int j : neighbors(doc, at, run[k]))
+                if (inside(held, j) && !inside(run, j)) run.push_back(j);
+        if (int(run.size()) != m) return std::nullopt;
+        // From each atom into the bend there. In these terms the curve tilts with a ring drawn in perspective.
+        auto in = [&](int k) { return (pos(run[k - 1]) + pos(run[k + 1])) / 2 - pos(run[k]); };
+        double turn = 0;
+        for (int k = 1; k + 1 < m; ++k) {
+            const double c = cross(pos(run[k]) - pos(run[k - 1]), pos(run[k + 1]) - pos(run[k]));
+            if (std::abs(c) < 1 || c * turn < 0) return std::nullopt;  // straight, or bent both ways: no inside
+            turn = c;
+        }
+        // Clear of a bold bond, which takes half its width out of the bend.
+        auto clear = [&](int k, int bend) {
+            const auto& on = at[run[k]];
+            const bool bold = std::any_of(on.begin(), on.end(), [&](int b) { return doc.bonds[b].stereo == BondStereo::Bold; });
+            return bold ? unit(in(bend)) * (st.boldWidth - st.lineWidth) * 0.6 : QPointF();
+        };
+        auto tip = [&](int k, int bend, int beyond) {
+            return pos(run[k]) + 0.085 * (pos(run[beyond]) - pos(run[k])) + (m == 3 ? 0.28 : 0.5) * in(bend) + clear(k, bend);
+        };
+        std::vector<QPointF> c{tip(0, 1, 2)};
+        for (int k = 1; k + 1 < m; ++k) c.push_back(pos(run[k]) + (m == 3 ? 0.054 : 0.7) * in(k) + clear(k, k));  // an allyl's middle: its centre
+        c.push_back(tip(m - 1, m - 2, m - 3));
+        auto shorter = [&](int k) { return labeled[run[k]] || (m > 3 && !clear(k, k ? m - 2 : 1).isNull()); };
+        if (shorter(0)) c[0] += 0.35 * (c[1] - c[0]);
+        if (shorter(m - 1)) c[m - 1] += 0.35 * (c[m - 2] - c[m - 1]);
+        EtaCurve out{bonds, QPainterPath(c[0]), {}};
+        for (int k = 1; k + 1 < m; ++k) out.path.quadTo(c[k], k + 2 < m ? (c[k] + c[k + 1]) / 2 : c[k + 1]);
+        out.end = out.path.pointAtPercent(0.5);
+        return out;
+    }
+    const auto first = std::find_if(at[held[0]].begin(), at[held[0]].end(),
+                                    [&](int k) { return inside(held, doc.bonds[k].a) && inside(held, doc.bonds[k].b); });
+    if (first == at[held[0]].end()) return std::nullopt;
+    const auto ring = smallestRing(doc, doc.bonds[*first], at);
+    const int n = int(ring.size());
+    if (!std::all_of(held.begin(), held.end(), [&](int i) { return inside(ring, i); }) || (m < n && m % 2 == 0)) return std::nullopt;
+    const auto bonds = delocalised(ring, n, n / 2);
+    if (bonds.empty()) return std::nullopt;
+    // The circle inside the regular ring, tilted as the ring is: u and v are where its two axes go.
+    const double step = 2 * std::numbers::pi / n, inner = kCircle * std::cos(step / 2);
+    QPointF centre, u, v;
+    for (int i : ring) centre += pos(i) / n;
+    for (int k = 0; k < n; ++k) u += pos(ring[k]) * std::cos(k * step) * 2 / n, v += pos(ring[k]) * std::sin(k * step) * 2 / n;
+    QPainterPath circle;
+    circle.addEllipse(QPointF(), inner, inner);
+    EtaCurve out{bonds, QTransform(u.x(), u.y(), v.x(), v.y(), centre.x(), centre.y()).map(circle), point.pos};
+    // A bond to a few of the ring's atoms runs on to the curve.
+    if (m < n) out.end = centre + (point.pos - centre) * std::min(1.0, inner * m * std::sin(step / 2) / std::sin(m * step / 2));
+    return out;
+}
+
 constexpr double kWedgeReach = 1.3;  // how far a wedge's wide corner may stretch to meet a neighbouring bond
 static void drawBond(QPainter& p, const Document& doc, const Bond& b, const DrawingStyle& st, const std::vector<int>& degree,
                      const std::vector<bool>& labeled, const std::vector<bool>& reversedLabels, const BondsAt& at,
@@ -1142,15 +1236,28 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
                 QLineF::BoundedIntersection)
                 gaps[i].push_back(at);  // the earlier bond is behind
         }
+    // The bonds as drawn: those along an η curve single, and the metal's to the curve.
+    std::vector<EtaCurve> curves;
+    std::optional<Document> changed;
+    for (size_t i = 0; i < doc.atoms.size(); ++i) {
+        if (!isEtaPoint(doc.atoms[i]) || bondsAt[i].empty()) continue;
+        auto curve = etaCurve(doc, doc.atoms[i], st, bondsAt, labeled);
+        if (!curve || std::any_of(curve->bonds.begin(), curve->bonds.end(), [&](int k) { return inCircle.contains(k); })) continue;
+        if (!changed) changed = doc;
+        for (int k : curve->bonds) changed->bonds[k].order = 1;
+        changed->atoms[i].pos = curve->end;
+        curves.push_back(std::move(*curve));
+    }
+    const Document& shown = changed ? *changed : doc;
     for (int bi = 0; bi < int(doc.bonds.size()); ++bi) {
-        const Bond& b = doc.bonds[bi];
+        const Bond& b = shown.bonds[bi];
         p.setPen(QPen(ink(b.color), lineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         if (inCircle.contains(bi) && b.order == 2 && b.stereo == BondStereo::None) {
             Bond single = b;
             single.order = 1;
-            drawBond(p, doc, single, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
+            drawBond(p, shown, single, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
         } else {
-            drawBond(p, doc, b, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
+            drawBond(p, shown, b, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
         }
     }
     p.setPen(QPen(style.ink, lineWidth));
@@ -1158,8 +1265,9 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
         QPointF c;
         for (int i : r) c += doc.atoms[i].pos / double(r.size());
         const double apothem = kBondLength / (2 * std::tan(std::numbers::pi / r.size()));
-        p.drawEllipse(c, 0.62 * apothem, 0.62 * apothem);
+        p.drawEllipse(c, kCircle * apothem, kCircle * apothem);
     }
+    for (const auto& c : curves) p.strokePath(c.path, QPen(ink(doc.bonds[c.bonds[0]].color), lineWidth, Qt::SolidLine, Qt::RoundCap));
 
     std::vector<bool> bracketed(doc.atoms.size());
     for (const Bracket& b : doc.brackets)
