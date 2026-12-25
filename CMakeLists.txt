@@ -49,6 +49,8 @@ target_include_directories(penzene_chemdraw PUBLIC third_party/chemdraw)
 target_compile_definitions(penzene_chemdraw PUBLIC CHEMDRAW_STATIC_LINK PLATFORM_LITTLEENDIAN UTF8_STD_STRING=1)
 target_link_libraries(penzene_chemdraw PUBLIC EXPAT::EXPAT Boost::headers)
 set_target_properties(penzene_chemdraw PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON AUTOMOC OFF)
+# Compiled several files at a time: each spends nearly all its time on the same headers.
+set_target_properties(penzene_chemdraw PROPERTIES UNITY_BUILD ON)
 # Its platform switches, set here for every file that includes its headers: Apple's own
 # TargetConditionals.h isn't reliably included first, and nothing else sets the others.
 if(APPLE)
