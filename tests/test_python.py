@@ -494,7 +494,7 @@ if importlib.util.find_spec("nanobind"):
     stub = os.path.join(out, "_penzene.pyi")
     subprocess.run([sys.executable, "-m", "nanobind.stubgen", "-q", "-m", "penzene._penzene", "-o", stub], check=True)
     package = os.path.join(os.path.dirname(os.environ["PENZENE_TEST_DATA"]), "..", "python", "penzene")
-    with open(stub) as fresh, open(os.path.join(package, "_penzene.pyi")) as committed:
+    with open(stub, encoding="utf-8") as fresh, open(os.path.join(package, "_penzene.pyi"), encoding="utf-8") as committed:
         assert fresh.read() == committed.read(), "type stubs are out of date: pixi run stubs"
 else:
     package = os.path.dirname(pz.__file__)
