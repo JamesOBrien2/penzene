@@ -54,6 +54,8 @@ Caffeine from one click and twelve keys, step by step: [Caffeine from the keyboa
 
 - `1 2 3` set the order; `2` on a double bond moves its second line to the other side, and `l c r`
   place it left, centred or right.
+- In a ring drawn in perspective (flattened, as under a metal) the second lines tilt with the ring, so
+  they stay in proportion to their bonds.
 - `w` / `h` wedge and hash (again to flip); `b` bold, `d` dashed, `y` wavy.
 - `i` makes a bond an **interaction** (dotted: hydrogen bonds, contacts, coordination), and `p` / `P`
   a **partial** bond (dashed single or solid + dashed: bonds forming or breaking in a transition

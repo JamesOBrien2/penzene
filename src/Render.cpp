@@ -366,6 +366,34 @@ static void drawAtomLabel(QPainter& p, const Document& doc, int i, int hydrogens
     drawCharge(p, c, at, st, doc.circledCharges, chargeBounds);
 }
 
+// A ring drawn in perspective (a regular ring seen at a tilt, as under a metal): its shape, or none
+// for a ring drawn flat, a chair or other concave ring, or a macrocycle.
+struct TiltedRing {
+    QPointF centre;
+    double bond;  // its bonds' length before the tilt
+    double flat;  // its height over its width: 1 for a regular ring
+};
+static std::optional<TiltedRing> tiltedRing(const Document& doc, const std::vector<int>& ring) {
+    const int n = int(ring.size());
+    if (n < 3 || n > 8) return std::nullopt;
+    QPointF centre;
+    for (int i : ring) centre += doc.atoms[i].pos / n;
+    double xx = 0, yy = 0, xy = 0, turn = 0;
+    for (int k = 0; k < n; ++k) {
+        const QPointF p = doc.atoms[ring[k]].pos, q = doc.atoms[ring[(k + 1) % n]].pos, r = doc.atoms[ring[(k + 2) % n]].pos;
+        const double c = cross(q - p, r - q);
+        if (c * turn < 0) return std::nullopt;
+        turn = c;
+        const QPointF v = p - centre;
+        xx += v.x() * v.x() / n, yy += v.y() * v.y() / n, xy += v.x() * v.y() / n;
+    }
+    // The spread of the corners along the ring's long and short axes; a regular ring's is R²/2 along both.
+    const double mean = (xx + yy) / 2, off = std::hypot((xx - yy) / 2, xy);
+    const double flat = std::sqrt(std::max(0.0, mean - off) / (mean + off));
+    if (flat > 0.8 || flat < 0.05) return std::nullopt;
+    return TiltedRing{centre, 2 * std::sqrt(2 * (mean + off)) * std::sin(std::numbers::pi / n), flat};
+}
+
 constexpr double kWedgeReach = 1.3;  // how far a wedge's wide corner may stretch to meet a neighbouring bond
 static void drawBond(QPainter& p, const Document& doc, const Bond& b, const DrawingStyle& st, const std::vector<int>& degree,
                      const std::vector<bool>& labeled, const std::vector<bool>& reversedLabels, const BondsAt& at,
@@ -403,10 +431,13 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
     // A wedge's wide end at a bare atom lies along the bonds beside it rather than jutting past them.
     // Each side runs to the drawn line of the bond nearest it on that side (a double bond's nearer
     // line, so it doesn't overlap it); a side with no bond of its own follows the other side's bond, inward only.
+    // Two wide ends that meet share a mitre: each side runs to the matching edge of the other wedge.
     QPointF corner[2] = {e + n * st.wedgeWidth / 2, e - n * st.wedgeWidth / 2};
     if ((b.stereo == BondStereo::Wedge || b.stereo == BondStereo::Hash) && !labeled[b.b]) {
         std::optional<QPointF> dir[2];  // each side's bond direction,
         QPointF on[2];                  // and a point on its nearer line
+        std::optional<QPointF> far[2];  // the outer edge of a bond that also ends wide here
+        QPointF farOn[2];
         for (int s : {0, 1}) {
             double back = -2;
             for (int k : at[b.b]) {
@@ -424,15 +455,23 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
                     off = side == 0 ? gap / 2 : QPointF::dotProduct(second, q) > 0 ? gap : 0;
                 }
                 dir[s] = v, on[s] = pb + q * off;
+                far[s].reset();
+                if (o.b == b.b && (o.stereo == BondStereo::Wedge || o.stereo == BondStereo::Hash)) {
+                    if (QPointF::dotProduct(q, d) > 0) q = -q;  // into the angle between the two
+                    const QPointF start = doc.atoms[nb].pos - v * (labeled[nb] ? trim(nb, -v) : 0);
+                    on[s] = pb + q * st.wedgeWidth / 2, farOn[s] = pb - q * st.wedgeWidth / 2;
+                    dir[s] = on[s] - start, far[s] = farOn[s] - start;
+                }
             }
         }
         for (int s : {0, 1}) {
             const bool own = bool(dir[s]);
-            const std::optional<QPointF> u = own ? dir[s] : dir[1 - s];
+            const bool mitre = !own && far[1 - s];
+            const std::optional<QPointF> u = own ? dir[s] : mitre ? far[1 - s] : dir[1 - s];
             const QPointF side = corner[s] - a;
             if (!u || std::abs(cross(side, *u)) < 1e-9) continue;
-            const double t = cross((own ? on[s] : pb) - a, *u) / cross(side, *u);
-            if (t > 0.5 && t < (own ? kWedgeReach : 1)) corner[s] = a + side * t;
+            const double t = cross((own ? on[s] : mitre ? farOn[1 - s] : pb) - a, *u) / cross(side, *u);
+            if (t > 0.5 && t < (own || mitre ? kWedgeReach : 1)) corner[s] = a + side * t;
         }
     }
     if (b.stereo == BondStereo::Wedge) {
@@ -529,7 +568,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
     }
     // Bold styles the main line, Dashed, Partial and DoubleDashed the other one (or the only one).
     const QPen pen = p.pen();
-    auto line = [&](QPointF x, QPointF y, bool main) {
+    auto line = [&](QPointF x, QPointF y, bool main, double least = 0) {  // no piece shorter than least
         QPen q = pen;
         if (b.stereo == BondStereo::Bold && main) q.setWidthF(st.boldWidth), q.setCapStyle(Qt::FlatCap);
         const bool dashed = b.stereo == BondStereo::Dashed || b.stereo == BondStereo::Partial ||
@@ -544,6 +583,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
         std::sort(cuts.begin(), cuts.end());
         double from = 0;
         auto segment = [&](double first, double last) {
+            if ((last - first) * length < least) return;
             if (b.stereo == BondStereo::Bold && b.order == 1 && main && (mitred[0] || mitred[1])) {
                 QPolygonF polygon{ends[0][0]};
                 if (mitred[0]) polygon << join[0];
@@ -601,11 +641,26 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
             line(a + o, e + o, true);
             line(a - o, e - o, false);
         } else {
-            QPointF o = n * (side >= 0 ? gap : -gap);
-            QPointF shrink = d * (0.15 * kBondLength);
-            QPointF ia = labeled[b.a] ? a : a + shrink, ie = labeled[b.b] ? e : e - shrink;
+            const QPointF in = n * (side >= 0 ? 1 : -1);
+            const auto ring = tiltedRing(doc, smallestRing(doc, b, at));
+            const QPointF toCentre = ring ? ring->centre - (pa + pb) / 2 : QPointF();
+            const double depth = QPointF::dotProduct(toCentre, in);
             line(a, e, true);
-            line(ia + o, ie + o, false);
+            if (depth > 1e-6) {
+                // The inner line is the regular ring's, tilted with it: moved toward the ring's centre, not
+                // square to the bond, and as long for its bond as there. Its distance from the bond is the
+                // same all round the ring, and shrinks less than the ring does so that the lines stay apart.
+                double inset = (st.bondSpacingAbsolute > 0 ? st.bondSpacingAbsolute : st.bondSpacing * ring->bond) * std::sqrt(ring->flat);
+                if (b.stereo == BondStereo::Bold) inset += std::max(0.0, st.boldWidth - pen.widthF()) / 2;
+                const double length = len(pb - pa), shift = QPointF::dotProduct(toCentre, d) * inset / depth;
+                const double before = len(a - pa), after = len(pb - e), trimmed = 0.15 * length;
+                const double from = labeled[b.a] ? std::max(before, trimmed + shift) : before + trimmed + shift;
+                const double to = length - (labeled[b.b] ? std::max(after, trimmed - shift) : after + trimmed - shift);
+                if (to > from) line(pa + d * from + in * inset, pa + d * to + in * inset, false, 3 * pen.widthF());
+            } else {
+                const QPointF o = in * gap, shrink = d * (0.15 * kBondLength);
+                line((labeled[b.a] ? a : a + shrink) + o, (labeled[b.b] ? e : e - shrink) + o, false);
+            }
         }
     }
 
