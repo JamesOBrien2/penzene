@@ -366,6 +366,34 @@ static void drawAtomLabel(QPainter& p, const Document& doc, int i, int hydrogens
     drawCharge(p, c, at, st, doc.circledCharges, chargeBounds);
 }
 
+// A ring drawn in perspective (a regular ring seen at a tilt, as under a metal): its shape, or none
+// for a ring drawn flat, a chair or other concave ring, or a macrocycle.
+struct TiltedRing {
+    QPointF centre;
+    double bond;  // its bonds' length before the tilt
+    double flat;  // its height over its width: 1 for a regular ring
+};
+static std::optional<TiltedRing> tiltedRing(const Document& doc, const std::vector<int>& ring) {
+    const int n = int(ring.size());
+    if (n < 3 || n > 8) return std::nullopt;
+    QPointF centre;
+    for (int i : ring) centre += doc.atoms[i].pos / n;
+    double xx = 0, yy = 0, xy = 0, turn = 0;
+    for (int k = 0; k < n; ++k) {
+        const QPointF p = doc.atoms[ring[k]].pos, q = doc.atoms[ring[(k + 1) % n]].pos, r = doc.atoms[ring[(k + 2) % n]].pos;
+        const double c = cross(q - p, r - q);
+        if (c * turn < 0) return std::nullopt;
+        turn = c;
+        const QPointF v = p - centre;
+        xx += v.x() * v.x() / n, yy += v.y() * v.y() / n, xy += v.x() * v.y() / n;
+    }
+    // The spread of the corners along the ring's long and short axes; a regular ring's is R²/2 along both.
+    const double mean = (xx + yy) / 2, off = std::hypot((xx - yy) / 2, xy);
+    const double flat = std::sqrt(std::max(0.0, mean - off) / (mean + off));
+    if (flat > 0.8 || flat < 0.05) return std::nullopt;
+    return TiltedRing{centre, 2 * std::sqrt(2 * (mean + off)) * std::sin(std::numbers::pi / n), flat};
+}
+
 constexpr double kWedgeReach = 1.3;  // how far a wedge's wide corner may stretch to meet a neighbouring bond
 static void drawBond(QPainter& p, const Document& doc, const Bond& b, const DrawingStyle& st, const std::vector<int>& degree,
                      const std::vector<bool>& labeled, const std::vector<bool>& reversedLabels, const BondsAt& at,
@@ -540,7 +568,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
     }
     // Bold styles the main line, Dashed, Partial and DoubleDashed the other one (or the only one).
     const QPen pen = p.pen();
-    auto line = [&](QPointF x, QPointF y, bool main) {
+    auto line = [&](QPointF x, QPointF y, bool main, double least = 0) {  // no piece shorter than least
         QPen q = pen;
         if (b.stereo == BondStereo::Bold && main) q.setWidthF(st.boldWidth), q.setCapStyle(Qt::FlatCap);
         const bool dashed = b.stereo == BondStereo::Dashed || b.stereo == BondStereo::Partial ||
@@ -555,6 +583,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
         std::sort(cuts.begin(), cuts.end());
         double from = 0;
         auto segment = [&](double first, double last) {
+            if ((last - first) * length < least) return;
             if (b.stereo == BondStereo::Bold && b.order == 1 && main && (mitred[0] || mitred[1])) {
                 QPolygonF polygon{ends[0][0]};
                 if (mitred[0]) polygon << join[0];
@@ -612,11 +641,26 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
             line(a + o, e + o, true);
             line(a - o, e - o, false);
         } else {
-            QPointF o = n * (side >= 0 ? gap : -gap);
-            QPointF shrink = d * (0.15 * kBondLength);
-            QPointF ia = labeled[b.a] ? a : a + shrink, ie = labeled[b.b] ? e : e - shrink;
+            const QPointF in = n * (side >= 0 ? 1 : -1);
+            const auto ring = tiltedRing(doc, smallestRing(doc, b, at));
+            const QPointF toCentre = ring ? ring->centre - (pa + pb) / 2 : QPointF();
+            const double depth = QPointF::dotProduct(toCentre, in);
             line(a, e, true);
-            line(ia + o, ie + o, false);
+            if (depth > 1e-6) {
+                // The inner line is the regular ring's, tilted with it: moved toward the ring's centre, not
+                // square to the bond, and as long for its bond as there. Its distance from the bond is the
+                // same all round the ring, and shrinks less than the ring does so that the lines stay apart.
+                double inset = (st.bondSpacingAbsolute > 0 ? st.bondSpacingAbsolute : st.bondSpacing * ring->bond) * std::sqrt(ring->flat);
+                if (b.stereo == BondStereo::Bold) inset += std::max(0.0, st.boldWidth - pen.widthF()) / 2;
+                const double length = len(pb - pa), shift = QPointF::dotProduct(toCentre, d) * inset / depth;
+                const double before = len(a - pa), after = len(pb - e), trimmed = 0.15 * length;
+                const double from = labeled[b.a] ? std::max(before, trimmed + shift) : before + trimmed + shift;
+                const double to = length - (labeled[b.b] ? std::max(after, trimmed - shift) : after + trimmed - shift);
+                if (to > from) line(pa + d * from + in * inset, pa + d * to + in * inset, false, 3 * pen.widthF());
+            } else {
+                const QPointF o = in * gap, shrink = d * (0.15 * kBondLength);
+                line((labeled[b.a] ? a : a + shrink) + o, (labeled[b.b] ? e : e - shrink) + o, false);
+            }
         }
     }
 

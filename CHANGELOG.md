@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Double bonds in a ring drawn in perspective, as under a metal, keep a full inner line, evenly inset, instead of a stub or dot on the steep edges (#757).
 - Two wedges that meet at their wide ends, as on a bridging CH₂, share a mitred corner instead of leaving a notch.
 - Clean lays out a transition state's ring through its partial bonds, and Python's `add_bond` takes `style="partial"`, so an S–H···N or S–H···O=C ring needs no stand-in atoms (#744).
 - Python's `Document.style_settings` returns the current style's measurements and takes a partial dict, so one setting such as `scriptScale` can change without writing a full style (#732).

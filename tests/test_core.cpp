@@ -2095,6 +2095,37 @@ TEST_CASE("substituted ring double bond points inside independent of direction (
     }
 }
 
+TEST_CASE("double bonds in a ring drawn in perspective keep a proportionate inner line (#757)") {
+    // Benzene with its heights scaled and sheared.
+    for (auto [flat, shear] : {std::pair{0.5, 0.28}, {0.35, 0.2}, {0.35, 0.0}}) {
+        Document ring;
+        for (int i = 0; i < 6; ++i) {
+            const QPointF p = dirAt(60 * i) * kBondLength;
+            ring.addAtom({p.x() + shear * p.y(), flat * p.y()});
+        }
+        for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
+        static const QRegularExpression polyline("points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
+        // Drawn at the exported scale: compare lengths and directions with the outline's own lines.
+        QList<QLineF> lines;
+        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(ring))); it.hasNext();) {
+            const auto m = it.next();
+            lines << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
+        }
+        REQUIRE(lines.size() == 9);
+        double spacing = 0;
+        for (int i = 0, k = 0; i < 6; ++i, ++k) {
+            if (i % 2) continue;
+            const QLineF bond = lines[k], line = lines[++k];
+            CHECK(line.length() / bond.length() == Catch::Approx(0.7).margin(0.01));
+            CHECK(std::abs(cross(unit(line.p2() - line.p1()), unit(bond.p2() - bond.p1()))) < 0.01);
+            const double apart = std::abs(cross(unit(bond.p2() - bond.p1()), line.p1() - bond.p1()));
+            CHECK(apart > 1.2);  // two lines, not one thick one
+            if (spacing) CHECK(apart == Catch::Approx(spacing).margin(0.02));
+            spacing = apart;
+        }
+    }
+}
+
 TEST_CASE("two wedges that meet at their wide ends share a mitred corner") {
     for (double angle : {60., 90., 120., 150.})
         for (double length : {1.0, 1.4})  // the two wedges need not be equally long

@@ -37,6 +37,34 @@ inline bool isSp(const Document& doc, int atom, const BondsAt& at) {
 }
 inline bool isSp(const Document& doc, int atom) { return isSp(doc, atom, doc.bondsAt()); }
 
+// The atoms of a smallest ring containing this bond, in ring order; none for a chain bond.
+// The shortest alternate chemical path defines it. Start and visit in atom-index order so
+// reversing a bond or changing bond storage order cannot choose a different equal-length path.
+inline std::vector<int> smallestRing(const Document& doc, const Bond& b, const BondsAt& at) {
+    std::vector<int> ring;
+    if (!chemicalOrder(b) || len(doc.atoms[b.b].pos - doc.atoms[b.a].pos) <= 1e-9) return ring;
+    const int start = std::min(b.a, b.b), goal = std::max(b.a, b.b);
+    std::unordered_map<int, int> previous{{start, start}};
+    std::vector<int> queue{start};
+    for (size_t i = 0; i < queue.size() && !previous.contains(goal); ++i) {
+        const int here = queue[i];
+        std::vector<int> next;
+        for (int bi : at[here]) {
+            const Bond& edge = doc.bonds[bi];
+            const int n = edge.a == here ? edge.b : edge.a;
+            if (!chemicalOrder(edge) || (std::minmax(here, n) == std::minmax(start, goal))) continue;
+            next.push_back(n);
+        }
+        std::sort(next.begin(), next.end());
+        for (int n : next) if (previous.emplace(n, here).second) queue.push_back(n);
+    }
+    if (!previous.contains(goal)) return ring;
+    for (int n = goal;; n = previous[n]) {
+        ring.push_back(n);
+        if (n == start) return ring;
+    }
+}
+
 // Where a double bond's second line goes: +1 on perp(a->b), -1 opposite, 0 centred.
 // Automatic unless the bond says otherwise: toward the neighbours (inside a
 // ring), centred at an sp centre (so C=C=C lines meet) and at a terminal atom whose
@@ -49,36 +77,11 @@ inline int doubleBondSide(const Document& doc, const Bond& b, const BondsAt& at)
     if (isSp(doc, b.a, at) || isSp(doc, b.b, at)) return 0;
     if ((na.size() == 1 || nb.size() == 1) && (na.size() == 1 ? nb : na).size() != 2) return 0;
     const QPointF pa = doc.atoms[b.a].pos, d = unit(doc.atoms[b.b].pos - pa);
-    // The shortest alternate chemical path defines a smallest ring containing
-    // this bond. Start and visit in atom-index order so reversing a bond or
-    // changing bond storage order cannot choose a different equal-length path.
-    if (chemicalOrder(b) && len(doc.atoms[b.b].pos - pa) > 1e-9) {
-        const int start = std::min(b.a, b.b), goal = std::max(b.a, b.b);
-        std::unordered_map<int, int> previous{{start, start}};
-        std::vector<int> queue{start};
-        for (size_t i = 0; i < queue.size() && !previous.contains(goal); ++i) {
-            const int here = queue[i];
-            std::vector<int> next;
-            for (int bi : at[here]) {
-                const Bond& edge = doc.bonds[bi];
-                const int n = edge.a == here ? edge.b : edge.a;
-                if (!chemicalOrder(edge) || (std::minmax(here, n) == std::minmax(start, goal))) continue;
-                next.push_back(n);
-            }
-            std::sort(next.begin(), next.end());
-            for (int n : next) if (previous.emplace(n, here).second) queue.push_back(n);
-        }
-        if (previous.contains(goal)) {
-            QPointF centre;
-            int count = 0;
-            for (int n = goal;; n = previous[n]) {
-                centre += doc.atoms[n].pos;
-                ++count;
-                if (n == start) break;
-            }
-            const double ringSide = cross(d, centre / count - pa);
-            if (std::abs(ringSide) > 1e-6) return ringSide > 0 ? 1 : -1;
-        }
+    if (const auto ring = smallestRing(doc, b, at); !ring.empty()) {
+        QPointF centre;
+        for (int n : ring) centre += doc.atoms[n].pos;
+        const double ringSide = cross(d, centre / int(ring.size()) - pa);
+        if (std::abs(ringSide) > 1e-6) return ringSide > 0 ? 1 : -1;
     }
     double side = 0;
     for (const auto* list : {&na, &nb})
