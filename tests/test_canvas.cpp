@@ -6,6 +6,7 @@
 #include "NumberBox.h"
 #include "Online.h"
 #include "WhatsNew.h"
+#include "Version.h"
 #include "Templates.h"
 #include "Stoichiometry.h"
 #include "Render.h"
@@ -2403,8 +2404,8 @@ TEST_CASE("x and r label an atom X and R; free-text labels keep unspecified chem
 TEST_CASE("the window title names the build (#165)") {
     App app;
     MainWindow w;
-    CHECK(w.windowTitle().endsWith("Penzene " PENZENE_BUILD));
-    CHECK(QString(PENZENE_BUILD).startsWith(PENZENE_VERSION));
+    CHECK(w.windowTitle().endsWith(QString("Penzene ") + penzeneBuild));
+    CHECK(QString(penzeneBuild).startsWith(PENZENE_VERSION));
 }
 
 TEST_CASE("a PubChem lookup holds user input until it returns (#171)") {
