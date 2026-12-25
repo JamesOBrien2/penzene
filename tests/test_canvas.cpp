@@ -3943,6 +3943,41 @@ TEST_CASE("bold and plain bonds meet without an outer step (#736)") {
     }
 }
 
+TEST_CASE("bold and double bonds in a ring meet without an outer step (#763)") {
+    App app;
+    // A benzene ring with one bold edge between two double bonds, or itself the double bond.
+    for (int first : {0, 1}) for (bool partial : {false, true}) {
+        Document doc;
+        const double h = kBondLength * std::sqrt(3.0) / 2, v = kBondLength / 2;
+        for (QPointF at : {QPointF(0, 0), QPointF(0, 2 * v), QPointF(-h, 3 * v), QPointF(-2 * h, 2 * v), QPointF(-2 * h, 0), QPointF(-h, -v)})
+            doc.addAtom(at);
+        for (int k = 0; k < 6; ++k) {
+            doc.bonds.push_back({k, (k + 1) % 6});
+            doc.bonds[k].order = k % 2 == first ? 2 : 1;
+            if (partial && doc.bonds[k].order == 2) doc.bonds[k].stereo = BondStereo::Partial;
+        }
+        doc.bonds[0].stereo = BondStereo::Bold;
+        QImage img(1400, 1100, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.translate(1200, 350);
+        p.scale(40, 40);
+        paintDocument(p, doc);
+        p.end();
+        auto inked = [&](QPointF at) { return qAlpha(img.pixel((at * 40 + QPointF(1200, 350)).toPoint())) > 128; };
+        INFO((first == 0 ? "bold double" : "bold beside doubles") << " partial=" << partial);
+        // The same corners as beside single bonds (#736): nothing past the neighbour's outer edge, and no notch.
+        CHECK_FALSE(inked({0.9, 0.05}));
+        CHECK_FALSE(inked({0.9, kBondLength - 0.05}));
+        CHECK(inked({0.6, 0.1}));
+        CHECK(inked({0.6, kBondLength - 0.1}));
+        CHECK(inked({0.7, 0.8}));
+        CHECK(inked({0.7, kBondLength - 0.8}));
+        CHECK(inked({0, 0}));
+        CHECK(inked({0, kBondLength}));
+    }
+}
+
 TEST_CASE("bold joins retain crossing gaps and other bold joins (#736)") {
     App app;
     auto render = [](const Document& doc) {
