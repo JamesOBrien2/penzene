@@ -1819,6 +1819,25 @@ TEST_CASE("3D rotation keeps stereo: (R)-alanine turned over (#173)") {
     CHECK(chem::toSmiles(tilted) == smiles);
 }
 
+TEST_CASE("3D rotation takes only the selected molecule: an invalid one beside it doesn't stop it") {
+    Document page;  // a five-bonded carbon, then butan-2-ol
+    const int c = page.addAtom({0, 200});
+    for (int k = 0; k < 5; ++k) {
+        const int end = page.addAtom({20.0 * k, 220});
+        page.bonds.push_back({c, end});
+    }
+    const Document butanol = *chem::fromSmiles("C[C@H](O)CC");
+    std::vector<int> atoms(butanol.atoms.size());
+    std::iota(atoms.begin(), atoms.end(), int(page.atoms.size()));
+    page.append(butanol);
+    const auto pose = chem::pose3D(page, atoms);
+    REQUIRE(pose);
+    CHECK(pose->atoms == atoms);
+    const Document over = chem::project3D(page, *pose, 0, 180);
+    CHECK(chem::toSmiles(chem::molecules(over).back()) == chem::toSmiles(butanol));  // its wedges follow the turn too
+    for (int i = 0; i < atoms[0]; ++i) CHECK(over.atoms[i] == page.atoms[i]);
+}
+
 TEST_CASE("CDXML: superseded graphics aren't doubled; lone-pair symbols land on atoms (#193)") {
     const QByteArray cdxml = R"(<?xml version="1.0" encoding="UTF-8" ?>
 <CDXML BondLength="14.4"><page id="1">
