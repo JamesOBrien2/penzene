@@ -62,6 +62,10 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <qpa/qwindowsysteminterface.h>
+#include <csignal>
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
 #include <QMenu>
 #include <QTabBar>
 #include <QToolButton>
@@ -104,7 +108,22 @@ struct App {  // base class so the QApplication exists before any widget member
 // so it exists before the first test rather than when some test first asks for it.
 struct AppFirst : Catch::EventListenerBase {
     using EventListenerBase::EventListenerBase;
-    void testRunStarting(const Catch::TestRunInfo&) override { App(); }
+    void testRunStarting(const Catch::TestRunInfo&) override {
+        App();
+#ifndef Q_OS_WIN
+        // A dialog nobody answers would wait for ever. Catch2 reports SIGTERM as a failure of the running test, by name.
+        std::signal(SIGALRM, [](int) { std::raise(SIGTERM); });
+#endif
+    }
+#ifndef Q_OS_WIN
+    // PENZENE_TEST_TIMEOUT: seconds for each test, 0 for no limit (in a debugger, say).
+    void testCaseStarting(const Catch::TestCaseInfo&) override {
+        bool ok = false;
+        const int seconds = qEnvironmentVariableIntValue("PENZENE_TEST_TIMEOUT", &ok);
+        alarm(ok && seconds >= 0 ? seconds : 120);
+    }
+    void testCaseEnded(const Catch::TestCaseStats&) override { alarm(0); }
+#endif
 };
 CATCH_REGISTER_LISTENER(AppFirst)
 
