@@ -98,7 +98,7 @@ public:
     }
     void setTheme(const Theme& t) { theme_ = t, refresh(); }
     void setMarkValenceErrors(bool mark) { markValenceErrors_ = mark, refresh(); }
-    void setGuides(bool grid, bool rulers) { grid_ = grid, rulers_ = rulers, viewport()->update(); }  // View menu
+    void setGuides(bool grid, bool rulers) { grid_ = grid, rulers_ = rulers, resetCachedContent(); }  // View menu
     void setFillColor(QColor c) { fillColor_ = c; shapeFilled_ = c.isValid(); emit formattingChanged(); }
     QColor fillColor() const { return fillColor_; }
     void setColour(QColor c) { colour_ = c; emit formattingChanged(); }
@@ -143,6 +143,7 @@ protected:
     bool event(QEvent* e) override;          // keys: then announce the hotspot
     bool viewportEvent(QEvent* e) override;  // the mouse: likewise
     void showEvent(QShowEvent* e) override;
+    void scrollContentsBy(int dx, int dy) override;
 
 private:
     int atomAt(QPointF p) const;

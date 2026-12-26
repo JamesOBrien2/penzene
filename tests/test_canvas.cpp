@@ -6260,3 +6260,134 @@ TEST_CASE("embedded custom styles can be edited without the original style libra
     editDrawingStyles(&window, doc);
     CHECK(doc.styleSettings == style);
 }
+
+TEST_CASE("the canvas keeps its drawn background for a hover and never shows a stale one") {
+    struct View : Canvas {  // counts background repaints, and paints nothing over them
+        using Canvas::Canvas;
+        void drawBackground(QPainter* p, const QRectF& r) override { ++drawn, area = r, Canvas::drawBackground(p, r); }
+        void drawForeground(QPainter*, const QRectF&) override {}
+        QImage shot() {
+            QImage img(viewport()->size() * viewport()->devicePixelRatio(), QImage::Format_RGB32);
+            img.setDevicePixelRatio(viewport()->devicePixelRatio());
+            viewport()->render(&img, {}, {}, QWidget::DrawWindowBackground);  // not the text editor
+            return img;
+        }
+        int drawn = 0;
+        QRectF area;
+    };
+    App app;
+    QUndoStack undo, none;
+    View view{&undo};
+    view.resize(500, 400);
+    view.show();
+    Document doc = *chem::fromSmiles("CCO");
+    doc.texts.push_back({{0, 40}, "heat"});
+    Theme theme;
+    bool grid = true, mark = true;
+    view.setGuides(grid, false);
+    view.setDocumentSilently(doc);
+    view.setTool(Canvas::Tool::Select);
+
+    QImage last = view.shot();
+    const auto fresh = [&](const Document& shown) {  // the same state in a view that has kept nothing
+        View other{&none};
+        other.resize(view.size());
+        other.show();
+        other.setTheme(theme);
+        other.setMarkValenceErrors(mark);
+        other.setGuides(grid, false);
+        other.setDocumentSilently(shown);
+        other.scene()->setSceneRect(view.scene()->sceneRect());
+        other.setTransform(view.transform());
+        other.horizontalScrollBar()->setValue(view.horizontalScrollBar()->value());
+        other.verticalScrollBar()->setValue(view.verticalScrollBar()->value());
+        return other.shot();
+    };
+    const auto changed = [&](const char* what, const Document& shown) {
+        INFO(what);
+        const QImage now = view.shot();
+        CHECK(now != last);  // or the comparison below would prove nothing
+        CHECK(now == fresh(shown));
+        CHECK(view.area.contains(view.mapToScene(view.viewport()->rect()).boundingRect()));
+        const int before = view.drawn;
+        CHECK(view.shot() == now);
+        CHECK(view.drawn == before);
+        last = now;
+    };
+    const auto move = [&](QPointF to, Qt::MouseButtons held) {
+        const QPoint at = view.mapFromScene(to);
+        QMouseEvent e(QEvent::MouseMove, at, view.viewport()->mapToGlobal(at), Qt::NoButton, held, {});
+        QApplication::sendEvent(view.viewport(), &e);
+    };
+
+    CHECK(last == fresh(doc));
+    int before = view.drawn;
+    move(doc.atoms[1].pos, Qt::NoButton);
+    CHECK(view.hotspotAtom() == 1);
+    CHECK(view.shot() == last);
+    view.setSelection({0, 1});
+    view.shot();
+    view.setSelection({});
+    CHECK(view.shot() == last);
+    CHECK(view.drawn == before);
+
+    view.setCacheMode(QGraphicsView::CacheNone);
+    CHECK(view.shot() == last);  // keeping it changes no pixel
+    view.setCacheMode(QGraphicsView::CacheBackground);
+    view.shot();
+
+    QTest::mousePress(view.viewport(), Qt::LeftButton, {}, view.mapFromScene(doc.atoms[2].pos));
+    const QPointF to = doc.atoms[2].pos + QPointF(20, 15);
+    move(to, Qt::LeftButton);
+    CHECK_FALSE(view.document() == doc);
+    CHECK(undo.count() == 0);
+    changed("live drag", view.document());
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, {}, view.mapFromScene(to));
+    view.shot();
+    REQUIRE(undo.count() == 1);
+    undo.undo();
+    changed("undo", doc);
+    Document next = doc;
+    next.atoms[1].z = 9;  // a valence error
+    view.commit(next, "edit");
+    changed("edit", view.document());
+    theme.paper = Qt::black, theme.ink = Qt::white;
+    view.setTheme(theme);
+    changed("theme", view.document());
+    view.setMarkValenceErrors(mark = false);
+    changed("valence marking", view.document());
+    view.setGuides(grid = false, false);
+    changed("grid off", view.document());
+    view.setGuides(grid = true, false);
+    changed("grid on", view.document());
+    view.zoomBy(1.3);
+    changed("zoom", view.document());
+    view.horizontalScrollBar()->setValue(view.horizontalScrollBar()->value() + 7);
+    changed("scroll across", view.document());
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->value() - 5);
+    changed("scroll down", view.document());
+    view.resize(560, 430);
+    QApplication::processEvents();
+    changed("resize", view.document());
+    next = view.document();
+    next.page = "A4", next.pageOrigin = {-30, -30};
+    view.commit(next, "page");
+    changed("page", view.document());
+    next = view.document();
+    next.style = drawingStyles().back().name;
+    REQUIRE(exportScale(next) != exportScale(view.document()));
+    view.commit(next, "style");
+    changed("style", view.document());
+    next = view.document();
+    next.texts.clear();  // its editor stands in for it
+    view.editText(0);
+    changed("text editing", next);
+    QTest::keyClick(view.findChild<QPlainTextEdit*>("textEditor"), Qt::Key_Escape);
+    changed("text editing over", view.document());
+
+    before = view.drawn;
+    QEvent screen(QEvent::DevicePixelRatioChange);
+    QApplication::sendEvent(&view, &screen);
+    view.shot();
+    CHECK(view.drawn == before + 1);
+}
