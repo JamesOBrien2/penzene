@@ -1,4 +1,4 @@
-.pixi/
+.pixi
 build*/
 .DS_Store
 dist/
