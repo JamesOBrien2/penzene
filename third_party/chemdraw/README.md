@@ -13,3 +13,4 @@ Changes for Penzene:
 - `UTF8Iterator.h`: fixed (its length and position were wrong, garbling text on writing).
 - `CDXUnicode.cpp` includes CoreFoundation on macOS; `XMLParser.cpp` calls the replacement
   expatpp's constructor. Both are marked "Modified for Penzene".
+- `cs_auto_buffer.h`: an include guard, so the library can be built several files at a time.
