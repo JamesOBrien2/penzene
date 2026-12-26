@@ -74,10 +74,16 @@ std::vector<DrawingStyle> drawingStyles() {
     return out;
 }
 
+// Called many times per paint, so only a name that isn't built in reads the user's styles folder;
+// a saved style can't take a built-in name.
 DrawingStyle drawingStyle(const QString& name) {
-    for (const auto& s : drawingStyles())
+    const auto& builtins = builtInDrawingStyles();
+    if (name.isEmpty()) return builtins[0];
+    for (const auto& s : builtins)
         if (s.name == name) return s;
-    return builtInDrawingStyles()[0];
+    for (const auto& s : userDrawingStyles())
+        if (s.name == name) return modelStyle(s);
+    return builtins[0];
 }
 // Carbons are skeletal unless alone or the document asks for their labels.
 static bool hasLabel(const Document& doc, int i, const std::vector<int>& degree) {

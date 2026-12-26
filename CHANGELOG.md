@@ -11,6 +11,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 - The NMR panel stays quick with a large experimental spectrum on high-resolution displays: moving the pointer or editing no longer redraws every sample.
 - Rotating a selected molecule in 3D no longer slows down with the other molecules on the page, and works when one of them has an impossible valence.
 - Python loops that look atoms up through `doc.atoms[i]` or `doc.bonds[i]` run many times faster in large drawings. Atoms, bonds and lists a script keeps are now true snapshots: they no longer change, or turn into garbage, when the drawing is edited, so read `doc.atoms` again after an edit.
+- Saved drawing styles no longer slow down drawing, exporting, starting the app or opening the templates panel: drawings in a built-in style don't read the saved styles' files.
 - An η bond to an allyl, another odd run or a whole ring draws a curve along the atoms it holds, with single bonds, as IUPAC recommends, and ends on it; alkenes and dienes keep their double bonds. An allyl's labelled end carbon reads CH₂, not CH₃ (#766).
 - A bold bond's ends are cut along the double bonds beside it, and a bold double bond's along its neighbours, so a ring's bold front edge has no step at its corners (#763).
 - A metal can be bonded to a chosen run of neighbouring atoms (an η²-alkene, an η³-allyl, three atoms of a ring): Python's `add_eta_bond(metal, atoms)`, or select them and choose Structure → Join Fragments. The bond meets the atoms' centre, follows them and is saved with the drawing (#758).
