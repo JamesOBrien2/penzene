@@ -1285,7 +1285,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             double closest = 0.05 + 1e-9;
             for (const auto& style : drawingStyles())
                 if (const double distance = std::abs(style.bondLength - bond); distance < closest) {
-                    doc.style = style.name == drawingStyles()[0].name ? QString() : style.name;
+                    doc.style = style.name == builtInDrawingStyles()[0].name ? QString() : style.name;
                     closest = distance;
                 }
             if (const double w = at.value("LineWidth").toDouble(); w > 0) lineWidth = w;

@@ -20,6 +20,7 @@
 #include <QPicture>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
+#include <private/qabstractfileengine_p.h>
 #include <set>
 
 #include <catch2/catch_approx.hpp>
@@ -268,6 +269,41 @@ TEST_CASE("custom styles are snapshots shared by files, pages and exports (#625)
     settings["fontSize"] = -1;
     broken["styleSettings"] = settings;
     CHECK_FALSE(Document::fromJson(QJsonDocument(broken).toJson()));
+}
+
+TEST_CASE("only a saved style's name reads the styles folder") {
+    auto s = styleSettings(drawingStyle("RSC"));
+    s.name = "Penzene lookup regression";
+    deleteDrawingStyle(s.name);
+    struct Cleanup { QString name; ~Cleanup() { deleteDrawingStyle(name); } } cleanup{s.name};
+    REQUIRE(saveDrawingStyle(s));
+
+    // Qt asks its file engine handlers about every file and folder it opens; this one only counts.
+    struct Counter : QAbstractFileEngineHandler {
+        QString folder = stylesDirectory();
+        mutable int reads = 0;
+        std::unique_ptr<QAbstractFileEngine> create(const QString& path) const override {
+            if (path.startsWith(folder)) ++reads;
+            return nullptr;
+        }
+    } counter;
+    CHECK(drawingStyle({}).name == "ACS 1996");
+    for (const auto& preset : builtInDrawingStyles()) CHECK(drawingStyle(preset.name).name == preset.name);
+    CHECK(documentStyle(Document{}).name == "ACS 1996");
+    CHECK_FALSE(textPath({{0, 0}, "THF"}).isEmpty());
+    CHECK(counter.reads == 0);
+
+    // A saved style is read afresh, so a change made here, by another window or by hand is seen at once.
+    CHECK(drawingStyle(s.name).bondLength == Catch::Approx(s.bondLength));
+    CHECK(counter.reads > 0);
+    auto changed = s;
+    changed.bondLength = 24;
+    REQUIRE(saveDrawingStyle(changed, s.name));
+    CHECK(drawingStyle(s.name).bondLength == Catch::Approx(24));
+    CHECK(drawingStyle(s.name.toUpper()).name == "ACS 1996");  // names match exactly, built in or saved
+    CHECK(drawingStyle("rsc").name == "ACS 1996");
+    REQUIRE(deleteDrawingStyle(s.name));
+    CHECK(drawingStyle(s.name).name == "ACS 1996");
 }
 
 TEST_CASE("circled charges cover signs, magnitudes, bare carbons and portable styles (#623)") {
