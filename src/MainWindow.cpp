@@ -264,16 +264,44 @@ protected:
             p.setClipRect(plot);
             p.setPen(QPen(measured, 1));
             const double scale = 0.85 * legend.scale * plot.height() / (positive + negative);
-            QPainterPath trace;
-            bool start = true;
-            for (const auto& point : experimental->points) {
-                if (!std::isfinite(point.y())) { start = true; continue; }
-                const QPointF here{x(point.x()), baseline - point.y() / amplitude * scale};
-                if (experimental->peaks) p.drawLine(QPointF(here.x(), baseline), here);
-                else if (start) trace.moveTo(here), start = false;
-                else trace.lineTo(here);
+            const QTransform device = p.deviceTransform();
+            const QRect pixels = device.mapRect(plot).toAlignedRect();
+            auto at = [&](const QPointF& point) { return QPointF(x(point.x()), baseline - point.y() / amplitude * scale); };
+            if (experimental->peaks) {
+                for (const auto& point : experimental->points)
+                    if (std::isfinite(point.y())) p.drawLine(QPointF(x(point.x()), baseline), at(point));
+            } else if (device.m11() > 1 && experimental->points.size() > size_t(pixels.width())) {
+                // Qt strokes a pen over one pixel wide slowly, and long paths more than in proportion: so only the
+                // points that show, a few at a time. The pieces overlap, so they're drawn opaque and faded as one.
+                std::vector<QPointF> points;
+                points.reserve(experimental->points.size());
+                for (const auto& point : experimental->points) points.push_back(device.map(at(point)));
+                QImage layer(pixels.size(), QImage::Format_ARGB32_Premultiplied);
+                layer.fill(Qt::transparent);
+                QPainter trace(&layer);
+                trace.setRenderHint(QPainter::Antialiasing);
+                trace.translate(-pixels.topLeft());
+                trace.setPen(QPen(ink, device.m11(), Qt::SolidLine, Qt::FlatCap));
+                constexpr size_t piece = 32;  // each repeats the last line of the one before, for the join between them
+                for (const auto& run : thinTrace(points))
+                    for (size_t i = 0; i + 1 < run.size(); i += piece - 2)
+                        trace.drawPolyline(run.data() + i, int(std::min(piece, run.size() - i)));
+                trace.end();
+                p.save();
+                p.setTransform(device.inverted(), true);  // pixel for pixel
+                p.setOpacity(measured.alphaF());
+                p.drawImage(pixels.topLeft(), layer);
+                p.restore();
+            } else {
+                QPainterPath trace;
+                bool start = true;
+                for (const auto& point : experimental->points) {
+                    if (!std::isfinite(point.y())) { start = true; continue; }
+                    if (start) trace.moveTo(at(point)), start = false;
+                    else trace.lineTo(at(point));
+                }
+                p.drawPath(trace);
             }
-            if (!experimental->peaks) p.drawPath(trace);
             if (negative) {
                 p.setPen(QPen(measured, 1, Qt::DashLine));
                 p.drawLine(QPointF(plot.left(), baseline), QPointF(plot.right(), baseline));

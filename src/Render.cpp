@@ -1620,6 +1620,27 @@ Legend placeLegend(const QRectF& plot, QSizeF size, const std::vector<QPointF>& 
     return best;
 }
 
+std::vector<std::vector<QPointF>> thinTrace(const std::vector<QPointF>& points) {
+    std::vector<std::vector<QPointF>> runs;
+    bool start = true;
+    for (size_t i = 0; i < points.size();) {
+        if (!std::isfinite(points[i].y())) { start = true, ++i; continue; }
+        if (start) runs.emplace_back(), start = false;
+        const size_t first = i;
+        const double column = std::floor(points[i].x());
+        size_t low = i, high = i;
+        for (; i < points.size() && std::isfinite(points[i].y()) && std::floor(points[i].x()) == column; ++i) {
+            if (points[i].y() < points[low].y()) low = i;
+            if (points[i].y() > points[high].y()) high = i;
+        }
+        size_t last = first;
+        runs.back().push_back(points[first]);
+        for (size_t k : {std::min(low, high), std::max(low, high), i - 1})
+            if (k > last) runs.back().push_back(points[last = k]);
+    }
+    return runs;
+}
+
 QStringList nmrshiftdbNotice() {
     return {QObject::tr("Contains information from nmrshiftdb2 (www.nmrshiftdb.org), which is made available here"),
             QObject::tr("under the nmrshiftdb2 Database License (%1).")

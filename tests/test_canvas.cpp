@@ -24,6 +24,7 @@
 
 #include <QLockFile>
 #include <QMessageBox>
+#include <QPicture>
 #include <QPainter>
 #include <QStyle>
 #include <memory>
@@ -2381,6 +2382,18 @@ TEST_CASE("Experimental JCAMP overlay: import, nucleus, removal and failed repla
     CHECK_FALSE(remove->isEnabled());
     const QByteArray carbon = "##TITLE=carbon\n##DATA TYPE=NMR PEAK TABLE\n##.OBSERVE NUCLEUS=13C\n"
                               "##XUNITS=PPM\n##PEAK TABLE=(XY..XY)\n77,1;60,-0.5;20,?;15,2\n##END=\n";
+    // On a 2x display the trace costs what its pixels do, not its samples: far fewer bytes drawn than the 16 a point takes.
+    QByteArray dense = "##TITLE=dense\n##DATA TYPE=NMR SPECTRUM\n##.OBSERVE NUCLEUS=1H\n##XUNITS=PPM\n##XYPOINTS=(XY..XY)\n";
+    for (int i = 0; i < 200000; ++i) dense += QByteArray::number(12 - i * 6e-5, 'f', 6) + (i % 2 ? ",1\n" : ",0\n");
+    import(write("dense.jdx", dense + "##END=\n"));
+    REQUIRE(view->accessibleDescription().contains("200000 samples"));
+    QPicture drawn;
+    QPainter twice(&drawn);
+    twice.scale(2, 2);
+    view->render(&twice);
+    twice.end();
+    CHECK(drawn.size() > 0);
+    CHECK(drawn.size() < 200000 * 16 / 4);
     import(write("linked.jcamp", "##TITLE=two\n##DATA TYPE=LINK\n" + measured + carbon + "##END=\n"), false, 1);
     CHECK(nucleus->currentIndex() == 0);
     CHECK(view->accessibleDescription().contains("Experimental carbon: 4 samples"));
