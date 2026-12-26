@@ -51,6 +51,8 @@ target_link_libraries(penzene_chemdraw PUBLIC EXPAT::EXPAT Boost::headers)
 set_target_properties(penzene_chemdraw PROPERTIES CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON AUTOMOC OFF)
 # Compiled several files at a time: each spends nearly all its time on the same headers.
 set_target_properties(penzene_chemdraw PROPERTIES UNITY_BUILD ON)
+# On its own: it includes windows.h, whose "byte" clashes with std::byte after another file's "using namespace std".
+set_source_files_properties(third_party/chemdraw/chemdraw/CDXUnicode.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 # Its platform switches, set here for every file that includes its headers: Apple's own
 # TargetConditionals.h isn't reliably included first, and nothing else sets the others.
 if(APPLE)
