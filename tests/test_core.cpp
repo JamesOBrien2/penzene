@@ -26,6 +26,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <new>
 #include <numeric>
 
 TEST_CASE("JCAMP decodes numeric and compressed samples with checked difference checkpoints (#553)") {
@@ -3112,6 +3114,47 @@ TEST_CASE("compound numbers keep scheme order, follow their molecules and keep s
         CHECK(back->texts == d.texts);
         CHECK(chem::toCdxml(d).contains(R"(face="1")"));  // bold in ChemDraw too
     }
+}
+
+// Every allocation this thread makes, to count work rather than time it.
+static thread_local size_t allocations = 0;
+void* operator new(std::size_t size) {
+    ++allocations;
+    if (void* p = std::malloc(size ? size : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+TEST_CASE("numbering finds a page's bonded atoms once, not again for every compound") {
+    auto page = [](int molecules) {
+        Document d;
+        for (int i = 0; i < molecules; ++i) {
+            const QPointF at((i % 20) * 5 * kBondLength, (i / 20) * 5 * kBondLength);
+            const int a = d.addAtom(at), b = d.addAtom(at + QPointF(kBondLength, 0));
+            edit::link(d, a, b);
+            d.texts.push_back({at + QPointF(0, kBondLength), "", 1, {}, true, a});
+        }
+        d.atoms[0].standsFor = "N, O", d.atoms[0].label = "X";
+        return d;
+    };
+    auto cost = [](auto run) {
+        const size_t before = allocations;
+        run();
+        return allocations - before;
+    };
+    // Twice the molecules is about twice the work; finding the bonded atoms for each made it four times.
+    const Document small = page(100), large = page(200);
+    auto numbered = [&](Document d) { return cost([&] { edit::renumberCompounds(d); }); };
+    CHECK(numbered(large) < 3 * numbered(small));
+    auto followed = [&](const Document& d) {
+        Document moved = d;
+        for (Atom& a : moved.atoms) a.pos += QPointF(0, kBondLength);
+        return cost([&] { edit::followNumbers(d, moved); });
+    };
+    CHECK(followed(large) < 3 * followed(small));
+    auto legends = [&](Document d) { return cost([&] { edit::syncLegends(d); }); };
+    CHECK(legends(large) < 3 * legends(small));
 }
 
 TEST_CASE("a spectrum's legend takes the emptier top corner and the sticks keep clear of it (#444)") {

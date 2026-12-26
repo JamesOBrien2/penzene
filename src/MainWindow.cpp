@@ -1009,12 +1009,13 @@ void MainWindow::updateNmr() {
     // One molecule's spectrum: the one holding most of the selection, else the largest.
     const Document& d = canvas_->document();
     const QSet<int>& selected = canvas_->selection();
+    const auto joined = d.joined();
     std::vector<bool> seen(d.atoms.size());
     std::pair<int, size_t> best{-1, 0};
     nmr_->atoms.clear();
     for (int i = 0; i < int(d.atoms.size()); ++i) {
         if (seen[i]) continue;
-        auto mol = edit::moleculeOf(d, i);
+        auto mol = edit::moleculeOf(joined, i);
         int picked = 0;
         for (int a : mol) seen[a] = true, picked += selected.contains(a);
         if (std::pair{picked, mol.size()} > best) best = {picked, mol.size()}, nmr_->atoms = std::move(mol);

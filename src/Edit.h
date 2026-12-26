@@ -27,6 +27,8 @@ QPointF snapToAnchor(const Document& doc, std::array<int, 2> at, QPointF p, QPoi
 // moved off its atoms takes whatever it now rests on.
 void followAnchors(const Document& before, Document& after);
 std::vector<int> moleculeOf(const Document& doc, int atom);  // the atoms bonded to it, directly or not, itself included
+// The same from doc.joined(), so a loop over molecules works that out once.
+std::vector<int> moleculeOf(const std::vector<std::vector<int>>& joined, int atom);
 // Compound numbers (#504) in scheme order: rows top to bottom, left to right along each. A number's
 // suffix is kept, and suffixed numbers of one series (2a, 2b) still share one; a suffixed number
 // without a series joins the one its number reads as, or starts one. `from`: the numbers taken on
