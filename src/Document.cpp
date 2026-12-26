@@ -147,8 +147,31 @@ QByteArray Document::toJson() const {
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
+// The drawing in a PNG's text, without decoding its pixels: slow, and refused by Qt for a big picture.
+// Qt reads the text out of a 1×1 picture given the same chunks, checksums included. QImageReader::text()
+// stops before the pixels too, but closes up runs of spaces, which would change the drawing's labels.
+static QByteArray pngDrawing(const QByteArray& file) {
+    static const QByteArray dot = QByteArray::fromBase64(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==");
+    constexpr qsizetype signature = 8, header = 25;  // the size of IHDR, always the first chunk
+    QByteArray drawing;
+    // A chunk is its data's length, a four-letter type, the data and a checksum.
+    for (qsizetype at = signature; file.size() - at >= 12;) {
+        const qint64 size = 12 + qint64(qFromBigEndian<quint32>(file.constData() + at));
+        if (size > file.size() - at) break;  // cut short
+        const auto chunk = QByteArrayView(file).sliced(at, size);
+        const auto type = chunk.sliced(4, 4);
+        if ((type == "tEXt" || type == "zTXt" || type == "iTXt") && chunk.sliced(8).startsWith(QByteArrayView("penzene\0", 8)))
+            drawing += chunk;
+        at += size;
+    }
+    if (drawing.isEmpty()) return {};
+    const QByteArray png = file.first(signature) + dot.sliced(signature, header) + drawing + dot.sliced(signature + header);
+    return QImage::fromData(png, "PNG").text("penzene").toUtf8();
+}
+
 std::optional<Document> Document::fromEmbedded(const QByteArray& file) {
-    if (file.startsWith("\x89PNG")) return fromJson(QImage::fromData(file, "PNG").text("penzene").toUtf8());
+    if (file.startsWith("\x89PNG")) return fromJson(pngDrawing(file));
     if (file.startsWith("%PDF")) {
         // The drawing is an attached file: a /Filespec names its stream as /EF <</F n 0 R>>. Only
         // those are inflated, so pasting a big PDF from elsewhere costs a search, not a decode.

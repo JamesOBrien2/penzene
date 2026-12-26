@@ -13,6 +13,7 @@
 #include "Styles.h"
 #include "StyleEditor.h"
 
+#include <QImageReader>
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
@@ -2614,6 +2615,32 @@ TEST_CASE("exported SVG and PNG reopen as the editable drawing (#100)") {
     for (auto* a : w.findChildren<QAction*>())
         if (a->shortcut() == QKeySequence::Paste) a->trigger();
     CHECK(w.findChild<Canvas*>()->document().atoms.size() == doc.atoms.size());
+}
+
+TEST_CASE("a PNG's drawing is read without decoding its pixels") {
+    App app;
+    Document doc = *chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O");
+    doc.texts.push_back({{0, 60}, QString::fromUtf8("two  spaces, a thin\u2009one")});
+    const QByteArray png = renderPng(doc, {600});
+    REQUIRE(QImage::fromData(png, "PNG").sizeInBytes() > 1 << 20);
+    const int limit = QImageReader::allocationLimit();
+    QImageReader::setAllocationLimit(1);  // MB: as a big drawing's picture is to the usual limit
+    const auto back = Document::fromEmbedded(png);
+    const auto cut = Document::fromEmbedded(png.first(png.size() - 100));  // the drawing is whole, the picture isn't
+    QImageReader::setAllocationLimit(limit);
+    CHECK(back == doc);
+    CHECK(cut == doc);
+
+    const qsizetype text = png.indexOf("Xt") - 6, pixels = png.indexOf("IDAT") - 4;  // chunks start at their length
+    REQUIRE(text > 0);
+    REQUIRE(text < pixels);
+    const QByteArray chunk = png.sliced(text, pixels - text), bare = QByteArray(png).remove(text, chunk.size());
+    CHECK_FALSE(Document::fromEmbedded(bare));  // anyone else's PNG
+    CHECK(Document::fromEmbedded(QByteArray(bare).insert(bare.size() - 12, chunk)) == doc);  // after the pixels
+    CHECK_FALSE(Document::fromEmbedded(png.first(pixels - 1)));  // the drawing itself is cut
+    QByteArray damaged = png;
+    damaged[text + chunk.size() / 2] = char(damaged[text + chunk.size() / 2] ^ 0x55);
+    CHECK_FALSE(Document::fromEmbedded(damaged));
 }
 
 TEST_CASE("copied PNG keeps the embedded drawing and pastes back (#399)") {
