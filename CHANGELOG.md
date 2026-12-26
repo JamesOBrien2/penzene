@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Pointing, dragging and zooming with many atoms selected no longer lags: the selection's tint is kept until the drawing or the selection changes, and is built much faster when it does. An arrow or text over a selected ring no longer leaves holes in the tint.
 - Moving the pointer, dragging out a bond and selecting by rectangle or lasso stay quick on large drawings: the canvas keeps the drawn page and grid instead of redrawing them at every move.
 - An η bond to an allyl, another odd run or a whole ring draws a curve along the atoms it holds, with single bonds, as IUPAC recommends, and ends on it; alkenes and dienes keep their double bonds. An allyl's labelled end carbon reads CH₂, not CH₃ (#766).
 - A bold bond's ends are cut along the double bonds beside it, and a bold double bond's along its neighbours, so a ring's bold front edge has no step at its corners (#763).

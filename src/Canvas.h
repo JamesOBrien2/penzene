@@ -77,6 +77,7 @@ public:
     int hotspotAtom() const { return hoverAtom_; }
     int hotspotBond() const { return hoverBond_; }
     void setHotspot(int atom, int bond = -1);
+    const std::vector<QPainterPath>& selectionShape();  // the outlines the selection is tinted in
     quint64 revision() const { return revision_; }  // counts document changes, for accessibility
     QPointF viewCenter() const;
     void zoomBy(double factor);
@@ -176,7 +177,7 @@ private:
     QUndoStack* undo_;
     edit::CompoundCount compoundStart_;
     void selectGroups();  // a click or marquee on one member takes its whole group
-    QPainterPath groupShape(int group) const;  // one smooth outline around a group's members
+    std::vector<QPainterPath> groupShape(int group) const;  // smooth outlines around a group's members
     Tool tool_ = Tool::Bond;
     int element_ = 6, bondOrder_ = 1, ringSize_ = 6;
     BondStereo bondStyle_ = BondStereo::None;
@@ -193,6 +194,8 @@ private:
     void styleNewObjects(Document& next) const;
 
     QSet<int> selectedAtoms_, selectedArrows_, selectedTexts_;
+    std::optional<std::vector<QPainterPath>> selectionShape_;  // of shapedSelection_; none after a refresh
+    std::array<QSet<int>, 3> shapedSelection_;
     int hoverAtom_ = -1, hoverBond_ = -1;
     QSet<int> highlight_;
     quint64 revision_ = 0;
