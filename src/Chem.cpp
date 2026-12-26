@@ -407,7 +407,7 @@ static std::set<int> etaCarbanions(const Document& doc) {
         for (int i : doc.atoms[p].attachments) {
             const Atom& a = doc.atoms[i];
             const auto single = [&](int b) { return chemicalOrder(doc.bonds[b]) <= 1; };
-            if (a.z == 6 && a.label.isEmpty() && !a.charge && !a.radicals && a.hydrogens < 0 && at[i].size() < 4 &&
+            if (a.z == 6 && (a.label.isEmpty() || a.label == "C") && !a.charge && !a.radicals && a.hydrogens < 0 && at[i].size() < 4 &&
                 std::all_of(at[i].begin(), at[i].end(), single)) out.insert(i);
         }
     }

@@ -39,8 +39,8 @@ ts.clean()                                     # an even four-membered ring
 
 # Allylpalladium chloride: a metal bonded to three carbons together
 allyl = pz.from_smiles("C=CC")
-pd = allyl.add_atom("Pd", x=allyl.atoms[1].x, y=allyl.atoms[1].y - 30)
-allyl.add_bond(pd, allyl.add_atom("Cl", x=allyl.atoms[pd].x, y=allyl.atoms[pd].y - 16))
+pd = allyl.add_atom("Pd", x=allyl.atoms[1].x, y=allyl.atoms[1].y + 24)  # in the open side
+allyl.add_bond(pd, allyl.add_atom("Cl", x=allyl.atoms[pd].x, y=allyl.atoms[pd].y + 16))
 allyl.add_eta_bond(pd, [0, 1, 2])              # to their centre; allyl.formula is "C3H5ClPd"
 ```
 

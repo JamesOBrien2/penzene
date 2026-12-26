@@ -112,6 +112,8 @@ erases one object. Neighbours left without bonds are removed too, as with a clic
 - With one atom selected in each of two structures, **Structure → Join Fragments** (Ctrl/Cmd+J)
   bonds them into one. With a metal and two or more neighbouring atoms of its ligand selected, it draws
   an η bond to those atoms' centre (an η²-alkene or η³-allyl, say) that follows them when they move.
+  An allyl, another odd run or a whole ring is drawn with single bonds and a curve that the metal's bond
+  meets; an alkene or a diene keeps its double bonds, and so do bonds you give a style such as Partial.
 - The arrow keys nudge a selection (Shift for 10 points). Ctrl+arrow duplicates it across the next
   reaction arrow.
 - **Rotate:** drag the round handle above a selection (Shift turns in 15° steps; Ctrl lands it square to the

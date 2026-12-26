@@ -3425,6 +3425,61 @@ TEST_CASE("an eta bond leaves the bonds it is drawn to whole (#758)") {
     CHECK(lines(crossed) > whole + 1);
 }
 
+TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)") {
+    static const QRegularExpression polyline("<polyline[^>]*points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
+    auto lines = [](const Document& d) {
+        QList<QLineF> out;
+        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(d))); it.hasNext();) {
+            const auto m = it.next();
+            out << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
+        }
+        return out;
+    };
+    auto curves = [](const Document& d) { return renderSvg(d).count("<path"); };
+    // A chain bent one way, C=C-C or C=C-C=C and so on, with a metal in its open side.
+    auto chain = [](int n) {
+        Document d;
+        for (int i = 0; i < n; ++i) d.addAtom(dirAt(180.0 * (i + 1) / (n + 1)) * kBondLength * 1.4);
+        for (int i = 0; i + 1 < n; ++i) d.bonds.push_back({i, i + 1, i % 2 ? 1 : 2});
+        d.addAtom({0, 30}, 28);
+        return d;
+    };
+    auto held = [](Document d, std::vector<int> atoms) {
+        edit::addEtaBond(d, int(d.atoms.size()) - 1, std::move(atoms));
+        return d;
+    };
+    for (int n : {3, 5}) {
+        const Document free = chain(n);
+        std::vector<int> all(n);
+        std::iota(all.begin(), all.end(), 0);
+        const Document bound = held(free, all);
+        INFO(n);
+        CHECK(lines(bound).size() == n);  // single bonds, and the metal's
+        CHECK(curves(bound) == curves(free) + 1);
+        CHECK(bound.bonds[0].order == 2);  // only the drawing changes
+    }
+    const Document diene = held(chain(4), {0, 1, 2, 3});  // one pattern of double bonds: as it was
+    CHECK(lines(diene).size() == 6);
+    CHECK(curves(diene) == curves(chain(4)));
+    Document partial = chain(3);
+    partial.bonds[0].stereo = BondStereo::Partial;  // a style of the user's own
+    CHECK(curves(held(partial, {0, 1, 2})) == curves(partial));
+
+    Document ring;  // benzene, tilted
+    for (int i = 0; i < 6; ++i) ring.addAtom({dirAt(60 * i).x() * kBondLength, dirAt(60 * i).y() * 0.45 * kBondLength});
+    for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
+    ring.addAtom({0, 30}, 24);
+    for (const auto& atoms : {std::vector{0, 1, 2, 3, 4, 5}, {0, 1, 2}}) {
+        CHECK(lines(held(ring, atoms)).size() == 7);
+        CHECK(curves(held(ring, atoms)) == curves(ring) + 1);
+    }
+
+    Document allyl = held(chain(3), {0, 1, 2});  // CH2=CH-CH2, its symbols shown or not
+    const auto formula = chem::properties(allyl)->formula;
+    for (int i : {0, 2}) allyl.atoms[i].label = "C";
+    CHECK(chem::properties(allyl)->formula == formula);
+}
+
 TEST_CASE("a damaged eta bond is refused on opening (#758)") {
     const Document d = [] {
         Document e = *chem::fromSmiles("C=C");
