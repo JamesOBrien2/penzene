@@ -142,9 +142,10 @@ void followAnchors(const Document& before, Document& after) {
     }
 }
 
-std::vector<int> moleculeOf(const Document& doc, int atom) {
-    const auto joined = doc.joined();
-    std::vector<bool> seen(doc.atoms.size());
+std::vector<int> moleculeOf(const Document& doc, int atom) { return moleculeOf(doc.joined(), atom); }
+
+std::vector<int> moleculeOf(const std::vector<std::vector<int>>& joined, int atom) {
+    std::vector<bool> seen(joined.size());
     std::vector<int> out{atom};
     seen[atom] = true;
     for (size_t k = 0; k < out.size(); ++k)
@@ -168,9 +169,14 @@ CompoundCount renumberCompounds(Document& doc, CompoundCount count) {
         double x, y;
     };
     std::vector<Item> items;
-    for (int i = 0; i < int(doc.texts.size()); ++i)
-        if (const Text& t = doc.texts[i]; t.compound)  // a row is where the molecules sit, whatever their height
-            items.push_back({i, t.pos.x(), t.anchor >= 0 ? atomBox(doc, moleculeOf(doc, t.anchor)).center().y() : t.pos.y()});
+    std::vector<std::vector<int>> joined;  // worked out for the first anchored number, if any
+    for (int i = 0; i < int(doc.texts.size()); ++i) {
+        const Text& t = doc.texts[i];
+        if (!t.compound) continue;
+        if (t.anchor >= 0 && joined.empty()) joined = doc.joined();
+        // a row is where the molecules sit, whatever their height
+        items.push_back({i, t.pos.x(), t.anchor >= 0 ? atomBox(doc, moleculeOf(joined, t.anchor)).center().y() : t.pos.y()});
+    }
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.y < b.y; });
     for (size_t row = 0; row < items.size();) {  // from its highest item to two bond lengths below it
         size_t end = row;
@@ -213,9 +219,10 @@ std::vector<int> syncLegends(Document& doc) {
         return {};  // nothing to write or erase: skip the molecule scan on every commit
     const int n = int(doc.atoms.size());
     std::vector<int> mol(n, -1);  // each atom's molecule, numbered by its first atom
+    const auto joined = doc.joined();
     for (int i = 0; i < n; ++i)
         if (mol[i] < 0)
-            for (int a : moleculeOf(doc, i)) mol[a] = i;
+            for (int a : moleculeOf(joined, i)) mol[a] = i;
     auto lines = [&](int m) {
         QStringList out;
         for (int a = 0; a < n; ++a)
@@ -316,11 +323,13 @@ void syncPlates(Document& doc) {
 
 void followNumbers(const Document& before, Document& after) {
     if (before.atoms.size() != after.atoms.size() || before.texts.size() != after.texts.size()) return;
+    std::vector<std::vector<int>> joined;  // worked out for the first number that may follow, if any
     for (size_t k = 0; k < after.texts.size(); ++k) {
         Text& t = after.texts[k];
         const Text& was = before.texts[k];
         if (t.anchor < 0 || t.anchor != was.anchor || t.pos != was.pos) continue;  // free, re-anchored or moved itself
-        const auto mol = moleculeOf(after, t.anchor);
+        if (joined.empty()) joined = after.joined();
+        const auto mol = moleculeOf(joined, t.anchor);
         auto foot = [&](const Document& d) {
             const QRectF box = atomBox(d, mol);
             return QPointF(box.center().x(), box.bottom());

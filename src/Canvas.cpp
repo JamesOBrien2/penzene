@@ -2111,14 +2111,15 @@ void Canvas::addTextAfter() {
 
 void Canvas::numberCompounds() {
     Document next = doc_;
+    const auto joined = doc_.joined();
     std::vector<bool> numbered(doc_.atoms.size());
     for (const Text& t : doc_.texts)
         if (t.compound && t.anchor >= 0)
-            for (int a : moleculeOf(doc_, t.anchor)) numbered[a] = true;
+            for (int a : moleculeOf(joined, t.anchor)) numbered[a] = true;
     for (int i = 0; i < int(doc_.atoms.size()); ++i) {
         if (numbered[i] || (!selectedAtoms_.isEmpty() && !selectedAtoms_.contains(i))) continue;
         QRectF box(doc_.atoms[i].pos, QSizeF());
-        for (int a : moleculeOf(doc_, i)) numbered[a] = true, box |= QRectF(doc_.atoms[a].pos, QSizeF(1e-9, 1e-9));
+        for (int a : moleculeOf(joined, i)) numbered[a] = true, box |= QRectF(doc_.atoms[a].pos, QSizeF(1e-9, 1e-9));
         next.texts.push_back({{box.center().x(), box.bottom() + 1.3 * kBondLength}, "", 1, {}, true, i});
     }
     if (next.texts.size() == doc_.texts.size()) return;
@@ -2155,8 +2156,10 @@ void Canvas::groupSelection() {
     for (const auto& a : doc_.atoms) id = std::max(id, a.group + 1);
     for (const auto& a : doc_.arrows) id = std::max(id, a.group + 1);
     for (const auto& t : doc_.texts) id = std::max(id, t.group + 1);
+    const auto joined = doc_.joined();
     for (int i : selectedAtoms_)
-        for (int a : moleculeOf(doc_, i)) next.atoms[a].group = id;  // whole molecules, so none is torn apart
+        if (next.atoms[i].group != id)
+            for (int a : moleculeOf(joined, i)) next.atoms[a].group = id;  // whole molecules, so none is torn apart
     for (int i : selectedArrows_) next.arrows[i].group = id;
     for (int i : selectedTexts_) next.texts[i].group = id;
     commit(next, tr("Group"));
