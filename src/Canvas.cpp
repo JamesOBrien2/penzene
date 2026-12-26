@@ -397,6 +397,7 @@ Canvas::Canvas(QUndoStack* undo, QWidget* parent) : QGraphicsView(parent), undo_
     setAccessibleName(tr("Drawing"));
     setRenderHint(QPainter::Antialiasing);
     setViewportUpdateMode(FullViewportUpdate);
+    setCacheMode(CacheBackground);  // a hover or a selection repaints only the foreground over the kept drawing
     setTransformationAnchor(AnchorUnderMouse);
     scale(2.5, 2.5);
     centerOn(0, 0);
@@ -618,14 +619,23 @@ void Canvas::refresh() {
     // The scene grows to hold the drawing and its page with room to spare, never shrinking under the view (#326).
     const QRectF drawn = documentBounds(doc_).united(pageRect(doc_)).adjusted(-2000, -2000, 2000, 2000);
     if (!scene()->sceneRect().contains(drawn)) scene()->setSceneRect(scene()->sceneRect().united(drawn));
-    viewport()->update();
+    resetCachedContent();
+}
+
+// Qt drops the kept background itself when the zoom, the scene or the view's size changes. On a scroll it would shift
+// it and fill in the edges, which leaves seams in the grid, and drifts at a fractional pixel ratio: draw it afresh.
+void Canvas::scrollContentsBy(int dx, int dy) {
+    QGraphicsView::scrollContentsBy(dx, dy);
+    resetCachedContent();
 }
 
 // Guides are measured at the drawing's final size: 5 mm grid squares, rulers in centimetres,
 // from the page's corner (or the origin without a page).
 static double modelPerMm(const Document& doc) { return 72 / 25.4 / exportScale(doc); }
 
+// Kept between repaints, so whatever this reads must call resetCachedContent() when it changes.
 void Canvas::drawBackground(QPainter* p, const QRectF& rect) {
+    p->setRenderHint(QPainter::Antialiasing);  // Qt leaves the view's own hints off the kept background's painter
     p->fillRect(rect, theme_.paper);
     if (const double step = 5 * modelPerMm(doc_); grid_ && step * transform().m11() >= 6) {
         const QRectF page = pageRect(doc_);
@@ -657,6 +667,7 @@ void Canvas::drawBackground(QPainter* p, const QRectF& rect) {
 // Screen readers hear the hotspot as the canvas's description, updated after every key and
 // mouse event (the only things that move it) and document change.
 bool Canvas::event(QEvent* e) {
+    if (e->type() == QEvent::DevicePixelRatioChange) resetCachedContent();  // moved to another screen
     const bool done = QGraphicsView::event(e);
     announceHotspot();
     return done;
