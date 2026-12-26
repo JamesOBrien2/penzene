@@ -281,11 +281,13 @@ protected:
                 QPainter trace(&layer);
                 trace.setRenderHint(QPainter::Antialiasing);
                 trace.translate(-pixels.topLeft());
-                trace.setPen(QPen(ink, device.m11(), Qt::SolidLine, Qt::FlatCap));
                 constexpr size_t piece = 32;  // each repeats the last line of the one before, for the join between them
-                for (const auto& run : thinTrace(points))
+                for (const auto& run : thinTrace(points)) {
+                    // Square ends keep a short run between gaps visible; within a long one they'd raise a peak they fell on.
+                    trace.setPen(QPen(ink, device.m11(), Qt::SolidLine, run.size() > piece ? Qt::FlatCap : Qt::SquareCap));
                     for (size_t i = 0; i + 1 < run.size(); i += piece - 2)
                         trace.drawPolyline(run.data() + i, int(std::min(piece, run.size() - i)));
+                }
                 trace.end();
                 p.save();
                 p.setTransform(device.inverted(), true);  // pixel for pixel
