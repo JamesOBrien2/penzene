@@ -10,6 +10,7 @@
 #include "Templates.h"
 #include "Stoichiometry.h"
 #include "WhatsNew.h"
+#include "Version.h"
 #ifdef Q_OS_WIN
 #include "OleServer.h"
 #endif
@@ -616,7 +617,7 @@ MainWindow::MainWindow() : undo_(new QUndoStack(this)), canvas_(new Canvas(undo_
     });
     setAcceptDrops(true);
     canvas_->viewport()->setAcceptDrops(false);  // so a dropped file reaches the window
-    setWindowTitle("Penzene " PENZENE_BUILD);
+    setWindowTitle(QString("Penzene ") + penzeneBuild);
     resize(1100, 750);
     // Template library (built before the menus too); filled the first time it's shown.
     templateDock_ = new QDockWidget(tr("Templates"), this);
@@ -1089,7 +1090,7 @@ void MainWindow::updateTitle() {
 #ifdef Q_OS_WIN
     if (embeddedSave_) name = embeddedIn_.isEmpty() ? tr("Embedded drawing") : tr("Drawing in %1").arg(embeddedIn_);
 #endif
-    setWindowTitle(name + "[*] — Penzene " PENZENE_BUILD);
+    setWindowTitle(name + "[*] — Penzene " + penzeneBuild);
     setWindowModified(!isClean());
 }
 
@@ -3363,7 +3364,7 @@ moves off, so you can keep typing.</p>
         about.setWindowTitle(tr("About Penzene"));
         about.setText(tr("<h3>Penzene %1</h3><p>An open-source chemical structure editor.</p>"
                          "<p>GPL-3.0 • <a href='https://github.com/JamesOBrien2/penzene'>GitHub</a></p>"
-                         "<p>Chemistry by RDKit. GUI by Qt.</p>").arg(PENZENE_BUILD));
+                         "<p>Chemistry by RDKit. GUI by Qt.</p>").arg(penzeneBuild));
         auto* licenses = about.addButton(tr("Third-party licenses…"), QMessageBox::ActionRole);
         about.addButton(QMessageBox::Close);
         about.exec();

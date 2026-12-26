@@ -90,7 +90,7 @@ endif()
 if(PENZENE_APP)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network PrintSupport Test)
 # The app's widgets; tests link this too, so they exercise the same code.
-add_library(penzene_ui STATIC src/Canvas.cpp src/MainWindow.cpp src/StyleEditor.cpp src/Online.cpp src/Templates.cpp src/WhatsNew.cpp src/Stoichiometry.cpp)
+add_library(penzene_ui STATIC src/Canvas.cpp src/MainWindow.cpp src/StyleEditor.cpp src/Online.cpp src/Templates.cpp src/WhatsNew.cpp src/Stoichiometry.cpp src/Version.cpp)
 target_link_libraries(penzene_ui PUBLIC penzene_core Qt6::Widgets Qt6::Network Qt6::PrintSupport)
 if(WIN32)  # drawings embedded in Word and PowerPoint, edited here (#229)
     target_sources(penzene_ui PRIVATE src/OleServer.cpp)
@@ -133,7 +133,8 @@ if(GIT_FOUND AND EXISTS ${CMAKE_SOURCE_DIR}/.git)
         endif()
     endif()
 endif()
-target_compile_definitions(penzene_ui PUBLIC PENZENE_BUILD="${PENZENE_BUILD}")
+# On one file only: on the whole target, every commit would recompile all of the interface and the tests.
+set_source_files_properties(src/Version.cpp PROPERTIES COMPILE_DEFINITIONS "PENZENE_BUILD=\"${PENZENE_BUILD}\"")
 
 set(PENZENE_ICNS resources/penzene.icns)
 set_source_files_properties(${PENZENE_ICNS} LICENSE THIRD_PARTY_LICENSES.md PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

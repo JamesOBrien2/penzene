@@ -2,6 +2,7 @@
 #include "Chem.h"
 #include "MainWindow.h"
 #include "Styles.h"
+#include "Version.h"
 #ifdef Q_OS_WIN
 #include "OleServer.h"
 #endif
@@ -160,7 +161,7 @@ int descriptors(const QStringList& args) {
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--version")) {
-            std::printf("penzene %s\n", PENZENE_BUILD);
+            std::printf("penzene %s\n", penzeneBuild);
             return 0;
         } else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
             std::printf("usage: penzene [FILE]\n"
