@@ -107,6 +107,9 @@ struct Legend {
     double scale = 1;
 };
 Legend placeLegend(const QRectF& plot, QSizeF size, const std::vector<QPointF>& sticks, double clear);  // the lines nmrshiftdb2's licence asks for wherever predicted shifts are shown
+// A spectrum's trace as polylines, broken at each NaN height. Of the consecutive points sharing a pixel column (x
+// in device pixels) only the first, lowest, highest and last are kept: all the column shows.
+std::vector<std::vector<QPointF>> thinTrace(const std::vector<QPointF>& points);
 QByteArray renderPng(const Document& doc, const ExportOptions& options = {});  // drawing in a text chunk
 QByteArray renderSvg(const Document& doc, const ExportOptions& options = {});
 QByteArray renderPdf(const Document& doc, const ExportOptions& options = {});  // vector, drawing attached

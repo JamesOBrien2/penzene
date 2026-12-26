@@ -24,6 +24,7 @@
 
 #include <QLockFile>
 #include <QMessageBox>
+#include <QPicture>
 #include <QPainter>
 #include <QStyle>
 #include <memory>
@@ -429,6 +430,117 @@ TEST_CASE("select and delete, charges") {
     CHECK(f.canvas.document().atoms.empty());
     f.undo.undo();
     CHECK(f.canvas.document().atoms.size() == 2);
+}
+
+// The selection's outlines as a picture, whichever order they were built in.
+static QImage tinted(Canvas& canvas) {
+    QImage image(1200, 900, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    QPainter p(&image);
+    p.translate(600, 450);
+    p.scale(3, 3);
+    for (const QPainterPath& shape : canvas.selectionShape()) p.fillPath(shape, QColor(0, 0, 255, 90));
+    return image;
+}
+
+TEST_CASE("the selection's outlines are kept while only the pointer moves, and never go stale") {
+    Fixture f;
+    f.canvas.setTool(Canvas::Tool::Select);
+    Document d = *chem::fromSmiles("c1ccccc1CCO");
+    f.canvas.setDocumentSilently(d);
+    auto fresh = [&] {  // the same drawing and selection in a canvas that has kept nothing
+        Fixture other;
+        other.canvas.setDocumentSilently(f.doc());
+        other.canvas.setSelection(f.canvas.selection());
+        return tinted(other.canvas) == tinted(f.canvas);
+    };
+    f.canvas.selectAll();
+    f.canvas.grab();
+    const QPainterPath* kept = f.canvas.selectionShape().data();
+    for (int i : {0, 3, 8}) {
+        f.hover(f.doc().atoms[i].pos);
+        f.canvas.grab();
+        CHECK(f.canvas.hotspotAtom() == i);
+        CHECK(f.canvas.selectionShape().data() == kept);  // not built again
+    }
+    f.canvas.zoomBy(1.2);
+    f.canvas.grab();
+    CHECK(f.canvas.selectionShape().data() == kept);
+    CHECK(fresh());
+
+    QImage before = tinted(f.canvas);
+    auto changed = [&] { return tinted(f.canvas) != std::exchange(before, tinted(f.canvas)); };
+    const QPointF from = f.doc().atoms[3].pos;
+    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from));
+    for (double step : {12, 20}) {  // a live drag changes the drawing without a documentChanged
+        const QPoint to = f.at(from + QPointF(step, step));
+        QMouseEvent move(QEvent::MouseMove, to, f.canvas.viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(f.canvas.viewport(), &move);
+        CHECK(changed());
+        CHECK(fresh());
+    }
+    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from + QPointF(20, 20)));
+    CHECK(fresh());
+    REQUIRE(f.undo.count() == 1);
+    f.undo.undo();
+    CHECK(changed());
+    CHECK(fresh());
+    f.canvas.setSelection({0, 1, 2});
+    CHECK(changed());
+    CHECK(fresh());
+    f.canvas.setSelection({6, 7, 8});  // as many, but others
+    CHECK(changed());
+    CHECK(fresh());
+    Document styled = f.doc();
+    styled.labelRatio = 1.4;  // only OH's box grows
+    f.canvas.setDocumentSilently(styled);
+    CHECK(changed());
+    CHECK(fresh());
+
+    // A TLC spot's Rf dragged away goes back beside it, which leaves the drawing as it was.
+    Document plate;
+    plate.arrows = {{{0, 0}, {60, 100}, ArrowKind::Box}, {{0, 10}, {60, 10}, ArrowKind::Line}, {{0, 90}, {60, 90}, ArrowKind::Line},
+                    {{20, 45}, {30, 55}, ArrowKind::Ellipse}};
+    plate.arrows[0].plate = true;
+    f.canvas.setDocumentSilently({});
+    f.canvas.commit(plate, "Plate");
+    REQUIRE(f.doc().texts.size() == 1);
+    f.canvas.setSelection({}, {}, {0});
+    before = tinted(f.canvas);
+    const Document placed = f.doc();
+    const QPointF label = placed.texts[0].pos + QPointF(4, -2);
+    const QPoint away = f.at(label + QPointF(30, 20));
+    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(label));
+    QMouseEvent move(QEvent::MouseMove, away, f.canvas.viewport()->mapToGlobal(away), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(f.canvas.viewport(), &move);
+    CHECK(tinted(f.canvas) != before);
+    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
+    REQUIRE(f.doc() == placed);
+    CHECK_FALSE(changed());
+}
+
+TEST_CASE("the selection's tint is even: overlaps merge without holes, and things apart keep outlines of their own") {
+    Fixture f;
+    const Document ring = *chem::fromSmiles("c1ccccc1");
+    const QPointF centre = documentBounds(ring).center();
+    auto shapes = [&](const Document& d) {
+        f.canvas.setDocumentSilently(d);
+        f.canvas.selectAll();
+        return f.canvas.selectionShape();
+    };
+    Document d = ring;
+    d.append(ring, {100, 0});
+    CHECK(shapes(d).size() == 2);
+    d = ring;
+    d.append(ring, {20, 5});
+    CHECK(shapes(d).size() == 1);
+
+    d = ring;
+    d.arrows.push_back({centre - QPointF(40, 0), centre + QPointF(40, 0)});
+    d.texts.push_back({centre, "heat"});
+    const auto merged = shapes(d);
+    REQUIRE(merged.size() == 1);
+    for (double x : {-35, -14, -5, 0, 5, 14, 35}) CHECK(merged[0].contains(centre + QPointF(x, 0)));
 }
 
 TEST_CASE("Alt-drag on empty space selects what a freehand loop takes in (#499)") {
@@ -2381,6 +2493,18 @@ TEST_CASE("Experimental JCAMP overlay: import, nucleus, removal and failed repla
     CHECK_FALSE(remove->isEnabled());
     const QByteArray carbon = "##TITLE=carbon\n##DATA TYPE=NMR PEAK TABLE\n##.OBSERVE NUCLEUS=13C\n"
                               "##XUNITS=PPM\n##PEAK TABLE=(XY..XY)\n77,1;60,-0.5;20,?;15,2\n##END=\n";
+    // On a 2x display the trace costs what its pixels do, not its samples: far fewer bytes drawn than the 16 a point takes.
+    QByteArray dense = "##TITLE=dense\n##DATA TYPE=NMR SPECTRUM\n##.OBSERVE NUCLEUS=1H\n##XUNITS=PPM\n##XYPOINTS=(XY..XY)\n";
+    for (int i = 0; i < 200000; ++i) dense += QByteArray::number(12 - i * 6e-5, 'f', 6) + (i % 2 ? ",1\n" : ",0\n");
+    import(write("dense.jdx", dense + "##END=\n"));
+    REQUIRE(view->accessibleDescription().contains("200000 samples"));
+    QPicture drawn;
+    QPainter twice(&drawn);
+    twice.scale(2, 2);
+    view->render(&twice);
+    twice.end();
+    CHECK(drawn.size() > 0);
+    CHECK(drawn.size() < 200000 * 16 / 4);
     import(write("linked.jcamp", "##TITLE=two\n##DATA TYPE=LINK\n" + measured + carbon + "##END=\n"), false, 1);
     CHECK(nucleus->currentIndex() == 0);
     CHECK(view->accessibleDescription().contains("Experimental carbon: 4 samples"));
@@ -6259,4 +6383,135 @@ TEST_CASE("embedded custom styles can be edited without the original style libra
     });
     editDrawingStyles(&window, doc);
     CHECK(doc.styleSettings == style);
+}
+
+TEST_CASE("the canvas keeps its drawn background for a hover and never shows a stale one") {
+    struct View : Canvas {  // counts background repaints, and paints nothing over them
+        using Canvas::Canvas;
+        void drawBackground(QPainter* p, const QRectF& r) override { ++drawn, area = r, Canvas::drawBackground(p, r); }
+        void drawForeground(QPainter*, const QRectF&) override {}
+        QImage shot() {
+            QImage img(viewport()->size() * viewport()->devicePixelRatio(), QImage::Format_RGB32);
+            img.setDevicePixelRatio(viewport()->devicePixelRatio());
+            viewport()->render(&img, {}, {}, QWidget::DrawWindowBackground);  // not the text editor
+            return img;
+        }
+        int drawn = 0;
+        QRectF area;
+    };
+    App app;
+    QUndoStack undo, none;
+    View view{&undo};
+    view.resize(500, 400);
+    view.show();
+    Document doc = *chem::fromSmiles("CCO");
+    doc.texts.push_back({{0, 40}, "heat"});
+    Theme theme;
+    bool grid = true, mark = true;
+    view.setGuides(grid, false);
+    view.setDocumentSilently(doc);
+    view.setTool(Canvas::Tool::Select);
+
+    QImage last = view.shot();
+    const auto fresh = [&](const Document& shown) {  // the same state in a view that has kept nothing
+        View other{&none};
+        other.resize(view.size());
+        other.show();
+        other.setTheme(theme);
+        other.setMarkValenceErrors(mark);
+        other.setGuides(grid, false);
+        other.setDocumentSilently(shown);
+        other.scene()->setSceneRect(view.scene()->sceneRect());
+        other.setTransform(view.transform());
+        other.horizontalScrollBar()->setValue(view.horizontalScrollBar()->value());
+        other.verticalScrollBar()->setValue(view.verticalScrollBar()->value());
+        return other.shot();
+    };
+    const auto changed = [&](const char* what, const Document& shown) {
+        INFO(what);
+        const QImage now = view.shot();
+        CHECK(now != last);  // or the comparison below would prove nothing
+        CHECK(now == fresh(shown));
+        CHECK(view.area.contains(view.mapToScene(view.viewport()->rect()).boundingRect()));
+        const int before = view.drawn;
+        CHECK(view.shot() == now);
+        CHECK(view.drawn == before);
+        last = now;
+    };
+    const auto move = [&](QPointF to, Qt::MouseButtons held) {
+        const QPoint at = view.mapFromScene(to);
+        QMouseEvent e(QEvent::MouseMove, at, view.viewport()->mapToGlobal(at), Qt::NoButton, held, {});
+        QApplication::sendEvent(view.viewport(), &e);
+    };
+
+    CHECK(last == fresh(doc));
+    int before = view.drawn;
+    move(doc.atoms[1].pos, Qt::NoButton);
+    CHECK(view.hotspotAtom() == 1);
+    CHECK(view.shot() == last);
+    view.setSelection({0, 1});
+    view.shot();
+    view.setSelection({});
+    CHECK(view.shot() == last);
+    CHECK(view.drawn == before);
+
+    view.setCacheMode(QGraphicsView::CacheNone);
+    CHECK(view.shot() == last);  // keeping it changes no pixel
+    view.setCacheMode(QGraphicsView::CacheBackground);
+    view.shot();
+
+    QTest::mousePress(view.viewport(), Qt::LeftButton, {}, view.mapFromScene(doc.atoms[2].pos));
+    const QPointF to = doc.atoms[2].pos + QPointF(20, 15);
+    move(to, Qt::LeftButton);
+    CHECK_FALSE(view.document() == doc);
+    CHECK(undo.count() == 0);
+    changed("live drag", view.document());
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, {}, view.mapFromScene(to));
+    view.shot();
+    REQUIRE(undo.count() == 1);
+    undo.undo();
+    changed("undo", doc);
+    Document next = doc;
+    next.atoms[1].z = 9;  // a valence error
+    view.commit(next, "edit");
+    changed("edit", view.document());
+    theme.paper = Qt::black, theme.ink = Qt::white;
+    view.setTheme(theme);
+    changed("theme", view.document());
+    view.setMarkValenceErrors(mark = false);
+    changed("valence marking", view.document());
+    view.setGuides(grid = false, false);
+    changed("grid off", view.document());
+    view.setGuides(grid = true, false);
+    changed("grid on", view.document());
+    view.zoomBy(1.3);
+    changed("zoom", view.document());
+    view.horizontalScrollBar()->setValue(view.horizontalScrollBar()->value() + 7);
+    changed("scroll across", view.document());
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->value() - 5);
+    changed("scroll down", view.document());
+    view.resize(560, 430);
+    QApplication::processEvents();
+    changed("resize", view.document());
+    next = view.document();
+    next.page = "A4", next.pageOrigin = {-30, -30};
+    view.commit(next, "page");
+    changed("page", view.document());
+    next = view.document();
+    next.style = drawingStyles().back().name;
+    REQUIRE(exportScale(next) != exportScale(view.document()));
+    view.commit(next, "style");
+    changed("style", view.document());
+    next = view.document();
+    next.texts.clear();  // its editor stands in for it
+    view.editText(0);
+    changed("text editing", next);
+    QTest::keyClick(view.findChild<QPlainTextEdit*>("textEditor"), Qt::Key_Escape);
+    changed("text editing over", view.document());
+
+    before = view.drawn;
+    QEvent screen(QEvent::DevicePixelRatioChange);
+    QApplication::sendEvent(&view, &screen);
+    view.shot();
+    CHECK(view.drawn == before + 1);
 }

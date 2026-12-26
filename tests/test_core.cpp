@@ -1819,6 +1819,25 @@ TEST_CASE("3D rotation keeps stereo: (R)-alanine turned over (#173)") {
     CHECK(chem::toSmiles(tilted) == smiles);
 }
 
+TEST_CASE("3D rotation takes only the selected molecule: an invalid one beside it doesn't stop it") {
+    Document page;  // a five-bonded carbon, then butan-2-ol
+    const int c = page.addAtom({0, 200});
+    for (int k = 0; k < 5; ++k) {
+        const int end = page.addAtom({20.0 * k, 220});
+        page.bonds.push_back({c, end});
+    }
+    const Document butanol = *chem::fromSmiles("C[C@H](O)CC");
+    std::vector<int> atoms(butanol.atoms.size());
+    std::iota(atoms.begin(), atoms.end(), int(page.atoms.size()));
+    page.append(butanol);
+    const auto pose = chem::pose3D(page, atoms);
+    REQUIRE(pose);
+    CHECK(pose->atoms == atoms);
+    const Document over = chem::project3D(page, *pose, 0, 180);
+    CHECK(chem::toSmiles(chem::molecules(over).back()) == chem::toSmiles(butanol));  // its wedges follow the turn too
+    for (int i = 0; i < atoms[0]; ++i) CHECK(over.atoms[i] == page.atoms[i]);
+}
+
 TEST_CASE("CDXML: superseded graphics aren't doubled; lone-pair symbols land on atoms (#193)") {
     const QByteArray cdxml = R"(<?xml version="1.0" encoding="UTF-8" ?>
 <CDXML BondLength="14.4"><page id="1">
@@ -3130,6 +3149,31 @@ TEST_CASE("a spectrum's legend takes the emptier top corner and the sticks keep 
     CHECK(l.rect.right() == 400);
     CHECK(l.scale == Catch::Approx((200 - 80 - 10) / (0.8 * 200)));
     clear(l, both);
+}
+
+TEST_CASE("a spectrum's trace keeps what each pixel column shows, and its gaps") {
+    const double gap = std::nan("");
+    std::vector<QPointF> points;
+    for (int i = 0; i < 50000; ++i) points.push_back({i / 500.0, i % 2 ? 1.0 : -1.0});  // 100 columns
+    points[20123].setY(90);  // one-sample peaks
+    points[30123].setY(-70);
+    auto has = [](const std::vector<QPointF>& run, QPointF p) { return std::find(run.begin(), run.end(), p) != run.end(); };
+    for (bool reversed : {false, true}) {
+        if (reversed) std::reverse(points.begin(), points.end());
+        const auto runs = thinTrace(points);
+        REQUIRE(runs.size() == 1);
+        CHECK(runs[0].size() <= 400);
+        CHECK(runs[0].front() == points.front());
+        CHECK(runs[0].back() == points.back());
+        CHECK(has(runs[0], {20123 / 500.0, 90}));
+        CHECK(has(runs[0], {30123 / 500.0, -70}));
+    }
+    using Runs = std::vector<std::vector<QPointF>>;
+    const std::vector<QPointF> sparse{{0, 1}, {3, 2}, {1, 5}, {7, 0}, {-2, 4}};  // out of order, a point a column
+    CHECK(thinTrace(sparse) == Runs{sparse});
+    CHECK(thinTrace({{0, gap}, {5.1, 1}, {5.2, 2}, {5.3, gap}, {5.4, gap}, {5.5, 3}, {5.6, 9}, {5.7, 4}, {6, gap}})
+          == Runs{{{5.1, 1}, {5.2, 2}}, {{5.5, 3}, {5.6, 9}, {5.7, 4}}});  // a gap within a column too
+    CHECK(thinTrace({}).empty());
 }
 
 TEST_CASE(".penz schema describes every field the app writes (#573)") {
