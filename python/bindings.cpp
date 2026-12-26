@@ -23,6 +23,55 @@ using namespace nb::literals;
 
 namespace {
 
+// What Python holds as a Document: the drawing, with the atoms and bonds a script has read so far.
+// Those are copies, never pointers into the drawing's vectors, which an edit can move or free. Only
+// edit() gives a Document& to change, and it drops the copies, so the next read can't be out of date.
+class PyDocument {
+public:
+    PyDocument() = default;
+    explicit PyDocument(Document d) : doc(std::move(d)) {}
+    const Document& read() const { return doc; }
+    // Call it after anything that can run Python code, which could read the lists again before the change.
+    Document& edit() {
+        atomCopies.reset(), bondCopies.reset();
+        return doc;
+    }
+    // A new list each time, the caller's to change; its atoms or bonds are the same objects until an edit.
+    nb::typed<nb::list, Atom> atoms() { return listOf(doc.atoms, atomCopies); }
+    nb::typed<nb::list, Bond> bonds() { return listOf(doc.bonds, bondCopies); }
+
+private:
+    template <typename T>
+    static nb::typed<nb::list, T> listOf(const std::vector<T>& items, nb::object& copies) {
+        if (!copies.is_valid()) copies = nb::tuple(nb::cast(items, nb::rv_policy::copy));
+        return nb::typed<nb::list, T>(nb::list(copies));
+    }
+    Document doc;
+    nb::object atomCopies, bondCopies;  // tuples; null until read, and after an edit
+};
+
+}  // namespace
+
+// Bindings that only read take a const Document&, and those that make a drawing return a Document.
+template <>
+struct nb::detail::type_caster<Document> {
+    static constexpr auto Name = const_name<PyDocument>();
+    template <typename T> using Cast = const Document&;
+    template <typename T> static constexpr bool can_cast() { return true; }
+    bool from_python(handle src, uint32_t flags, cleanup_list* cleanup) noexcept {
+        return held.from_python(src, flags, cleanup) && held.template can_cast<PyDocument&>();
+    }
+    static handle from_cpp(Document&& d, rv_policy, cleanup_list* cleanup) noexcept {
+        return make_caster<PyDocument>::from_cpp(PyDocument(std::move(d)), rv_policy::move, cleanup);
+    }
+    operator const Document&() { return held.operator PyDocument&().read(); }
+
+private:
+    make_caster<PyDocument> held;
+};
+
+namespace {
+
 // Fonts and painting need a QGuiApplication. Reuse the host's if there is one
 // (e.g. PySide6); otherwise make an offscreen one that lives as long as the process.
 void ensureApp() {
@@ -81,8 +130,12 @@ void save(const Document& doc, const std::string& path) {
 
 std::string symbol(const Atom& a) { return a.label.isEmpty() ? chem::symbol(a.z) : a.label.toStdString(); }
 
-Atom& atomAt(Document& d, int atom) {
+void requireAtom(const Document& d, int atom) {
     if (atom < 0 || atom >= int(d.atoms.size())) throw nb::index_error("no such atom");
+}
+
+Atom& atomAt(Document& d, int atom) {
+    requireAtom(d, atom);
     return d.atoms[atom];
 }
 
@@ -141,10 +194,10 @@ BondStereo bondStyle(const std::string& style, int order) {
     return s;
 }
 
-std::vector<int> selectedAtoms(Document& d, std::vector<int> atoms) {
+std::vector<int> selectedAtoms(const Document& d, std::vector<int> atoms) {
     if (atoms.empty())
         for (int i = 0; i < int(d.atoms.size()); ++i) atoms.push_back(i);
-    for (int i : atoms) atomAt(d, i);
+    for (int i : atoms) requireAtom(d, i);
     std::sort(atoms.begin(), atoms.end());
     atoms.erase(std::unique(atoms.begin(), atoms.end()), atoms.end());
     return atoms;
@@ -226,13 +279,14 @@ NB_MODULE(_penzene, m) {
             return "<Bond " + std::to_string(b.a) + "-" + std::to_string(b.b) + " order " + std::to_string(b.order) + ">";
         });
 
-    nb::class_<Document>(m, "Document", "A drawing: molecules, arrows and text, as the app holds it. (since 0.4)")
+    nb::class_<PyDocument>(m, "Document", "A drawing: molecules, arrows and text, as the app holds it. (since 0.4)")
         .def(nb::init<>(), "An empty drawing. (since 0.4)")
-        .def_ro("atoms", &Document::atoms, "The atoms, in order (their index is what add_bond and hotkeys take) (since 0.4)")
-        .def_ro("bonds", &Document::bonds, "The bonds (since 0.4)")
+        .def_prop_ro("atoms", &PyDocument::atoms, "The atoms, in order (their index is what add_bond and hotkeys take) (since 0.4)")
+        .def_prop_ro("bonds", &PyDocument::bonds, "The bonds (since 0.4)")
         .def_prop_rw(
             "style", [](const Document& d) { return documentStyle(d).name.toStdString(); },
-            [](Document& d, const std::string& name) {
+            [](PyDocument& self, const std::string& name) {
+                Document& d = self.edit();
                 const DrawingStyle& s = drawingStyle(qs(name));
                 if (s.name != qs(name)) {
                     QStringList names;
@@ -248,13 +302,13 @@ NB_MODULE(_penzene, m) {
                 const QByteArray json = QJsonDocument(styleFields(currentStyle(d))).toJson(QJsonDocument::Compact);
                 return nb::module_::import_("json").attr("loads")(nb::str(json.constData(), json.size()));
             },
-            [](Document& d, const nb::dict& changes) {
+            [](PyDocument& self, const nb::dict& changes) {
                 const std::string text = nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(changes));
                 const QJsonObject partial = QJsonDocument::fromJson(QByteArray::fromStdString(text)).object();
-                StyleSettings all = currentStyle(d);
+                StyleSettings all = currentStyle(self.read());
                 all.circledCharges = all.aromaticCircles = false;  // so every optional key is known
                 const QJsonObject known = styleFields(all);
-                QJsonObject merged = styleFields(currentStyle(d));
+                QJsonObject merged = styleFields(currentStyle(self.read()));
                 for (auto it = partial.begin(); it != partial.end(); ++it) {
                     if (!known.contains(it.key()))
                         throw nb::key_error(("not a style setting: " + it.key().toStdString()).c_str());
@@ -263,7 +317,7 @@ NB_MODULE(_penzene, m) {
                 merged["format"] = "penzene-drawing-style", merged["version"] = 1;
                 const auto settings = styleFromJson(merged);
                 if (!settings) throw nb::value_error("style settings out of range or of the wrong type");
-                applyStyleSettings(d, *settings);
+                applyStyleSettings(self.edit(), *settings);
             },
             "The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, "
             "scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it "
@@ -271,7 +325,8 @@ NB_MODULE(_penzene, m) {
             "KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)")
         .def(
             "add_atom",
-            [](Document& d, const std::string& label, double x, double y, bool generic) {
+            [](PyDocument& self, const std::string& label, double x, double y, bool generic) {
+                Document& d = self.edit();
                 int i = d.addAtom({x, y});
                 if (!edit::applyLabel(d, i, qs(label), generic)) {
                     d.atoms.pop_back();
@@ -285,7 +340,8 @@ NB_MODULE(_penzene, m) {
             "(R, R1, X, Ar). (since 0.4)")
         .def(
             "add_bond",
-            [](Document& d, int a, int b, int order, const std::string& style) {
+            [](PyDocument& self, int a, int b, int order, const std::string& style) {
+                Document& d = self.edit();
                 const int n = int(d.atoms.size());
                 if (a < 0 || b < 0 || a >= n || b >= n || a == b) throw nb::index_error("no such atoms");
                 if (order < 1 || order > 4) throw nb::value_error("order must be 1, 2, 3 or 4");
@@ -296,7 +352,8 @@ NB_MODULE(_penzene, m) {
             "style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)")
         .def(
             "add_eta_bond",
-            [](Document& d, int metal, std::vector<int> atoms, const std::string& style) {
+            [](PyDocument& self, int metal, std::vector<int> atoms, const std::string& style) {
+                Document& d = self.edit();
                 atomAt(d, metal);
                 if (atoms.empty()) throw nb::value_error("an eta bond needs at least two atoms");
                 atoms = selectedAtoms(d, std::move(atoms));
@@ -313,8 +370,8 @@ NB_MODULE(_penzene, m) {
             "metal, whatever the style. (since 2.1)")
         .def(
             "bond_between",
-            [](Document& d, int a, int b) -> std::optional<int> {
-                atomAt(d, a), atomAt(d, b);
+            [](const Document& d, int a, int b) -> std::optional<int> {
+                requireAtom(d, a), requireAtom(d, b);
                 const int bond = d.bondBetween(a, b);
                 return bond < 0 ? std::nullopt : std::optional<int>(bond);
             },
@@ -323,7 +380,8 @@ NB_MODULE(_penzene, m) {
             "Invalid atom indices raise IndexError. Look up again after removing atoms or bonds, which reindexes them. (since 2.1)")
         .def(
             "set_label",
-            [](Document& d, int atom, const std::string& label, bool generic) {
+            [](PyDocument& self, int atom, const std::string& label, bool generic) {
+                Document& d = self.edit();
                 if (atom < 0 || atom >= int(d.atoms.size())) throw nb::index_error("no such atom");
                 Document next = d;
                 if (!edit::applyLabel(next, atom, qs(label), generic))
@@ -337,7 +395,8 @@ NB_MODULE(_penzene, m) {
             "generic=True any other text (R, X). (since 2.0)")
         .def(
             "set_bond_order",
-            [](Document& d, int bond, int order) {
+            [](PyDocument& self, int bond, int order) {
+                Document& d = self.edit();
                 if (bond < 0 || bond >= int(d.bonds.size())) throw nb::index_error("no such bond");
                 if (order < 1 || order > 4) throw nb::value_error("order must be 1, 2, 3 or 4");
                 Bond& b = d.bonds[bond];
@@ -346,17 +405,18 @@ NB_MODULE(_penzene, m) {
             },
             "bond"_a, "order"_a, "Make a bond single, double, triple or quadruple (a wedge or hash goes with a single bond). (since 2.0)")
         .def(
-            "set_charge", [](Document& d, int atom, int charge) { inRange(charge, -8, 8, "charge"), atomAt(d, atom).charge = charge; },
+            "set_charge", [](PyDocument& self, int atom, int charge) { inRange(charge, -8, 8, "charge"), atomAt(self.edit(), atom).charge = charge; },
             "atom"_a, "charge"_a, "Set an atom's formal charge, -8 to 8. (since 2.0)")
         .def(
-            "set_radicals", [](Document& d, int atom, int n) { inRange(n, 0, 2, "radicals"), atomAt(d, atom).radicals = n; },
+            "set_radicals", [](PyDocument& self, int atom, int n) { inRange(n, 0, 2, "radicals"), atomAt(self.edit(), atom).radicals = n; },
             "atom"_a, "radicals"_a, "Set an atom's radical electrons, 0 to 2 (each takes the place of an H). (since 2.0)")
         .def(
-            "set_partial", [](Document& d, int atom, int partial) { inRange(partial, -1, 1, "partial"), atomAt(d, atom).partial = partial; },
+            "set_partial", [](PyDocument& self, int atom, int partial) { inRange(partial, -1, 1, "partial"), atomAt(self.edit(), atom).partial = partial; },
             "atom"_a, "partial"_a, "Mark an atom δ+ (1) or δ− (-1), or neither (0); drawn only, not chemistry. (since 2.0)")
         .def(
             "show_symbol",
-            [](Document& d, int atom, bool shown) {
+            [](PyDocument& self, int atom, bool shown) {
+                Document& d = self.edit();
                 Atom& a = atomAt(d, atom);
                 const QString own = QString::fromStdString(chem::symbol(a.z));
                 if (a.z == 0 || (!a.label.isEmpty() && a.label != own))
@@ -368,7 +428,8 @@ NB_MODULE(_penzene, m) {
             "(shown=False) hide it again. Its chemistry doesn't change. (since 2.0)")
         .def(
             "set_color",
-            [](Document& d, std::vector<int> atoms, std::optional<std::string> color, std::vector<int> bonds) {
+            [](PyDocument& self, std::vector<int> atoms, std::optional<std::string> color, std::vector<int> bonds) {
+                Document& d = self.edit();
                 const QColor c = color ? parseColor(*color, "color must be None or") : QColor();
                 for (int i : atoms) atomAt(d, i);
                 for (int i : bonds)
@@ -382,7 +443,8 @@ NB_MODULE(_penzene, m) {
             "its bonds: list those in bonds. (since 2.1)")
         .def(
             "add_fill",
-            [](Document& d, std::vector<int> atoms, const std::string& color) {
+            [](PyDocument& self, std::vector<int> atoms, const std::string& color) {
+                Document& d = self.edit();
                 const QColor c = parseColor(color, "color must be");
                 for (int i : atoms) atomAt(d, i);
                 std::vector<int> set = atoms;
@@ -403,7 +465,8 @@ NB_MODULE(_penzene, m) {
             "with alpha (\"#4de69f00\"). Filling the same atoms again recolours that fill. Returns its index. (since 2.1)")
         .def(
             "set_bond_style",
-            [](Document& d, int bond, const std::string& style) {
+            [](PyDocument& self, int bond, const std::string& style) {
+                Document& d = self.edit();
                 if (bond < 0 || bond >= int(d.bonds.size())) throw nb::index_error("no such bond");
                 d.bonds[bond].stereo = bondStyle(style, d.bonds[bond].order);
             },
@@ -416,7 +479,8 @@ NB_MODULE(_penzene, m) {
             "draw a C=N losing its π bond and the N-C gaining one both as partial doubles, so N gets no H. (since 2.0)")
         .def(
             "add_bracket",
-            [](Document& d, std::vector<int> atoms, bool round, const std::string& label, const std::string& superscript) {
+            [](PyDocument& self, std::vector<int> atoms, bool round, const std::string& label, const std::string& superscript) {
+                Document& d = self.edit();
                 if (atoms.empty()) throw nb::value_error("a bracket needs atoms");
                 for (int i : atoms) atomAt(d, i);
                 std::sort(atoms.begin(), atoms.end());
@@ -429,7 +493,8 @@ NB_MODULE(_penzene, m) {
             "superscript at the top right (‡, •+). Returns its index. (since 2.0)")
         .def(
             "add_text",
-            [](Document& d, double x, double y, const std::string& text) {
+            [](PyDocument& self, double x, double y, const std::string& text) {
+                Document& d = self.edit();
                 if (text.empty()) throw nb::value_error("no text");
                 d.texts.push_back({{x, y}, qs(text)});
                 return int(d.texts.size()) - 1;
@@ -440,8 +505,9 @@ NB_MODULE(_penzene, m) {
             "Returns its index. (since 2.0)")
         .def(
             "add_arrow",
-            [](Document& d, double x0, double y0, double x1, double y1, const std::string& kind,
+            [](PyDocument& self, double x0, double y0, double x1, double y1, const std::string& kind,
                const std::string& above, const std::string& below) {
+                Document& d = self.edit();
                 for (double value : {x0, y0, x1, y1}) requireFinite(value);
                 const std::map<std::string, ArrowKind> kinds = {
                     {"reaction", ArrowKind::Reaction}, {"resonance", ArrowKind::Resonance},
@@ -473,7 +539,8 @@ NB_MODULE(_penzene, m) {
             "ordinary editable text; it is not attached to later endpoint edits. (since 2.1)")
         .def(
             "move_atoms",
-            [](Document& d, std::vector<int> atoms, double dx, double dy) {
+            [](PyDocument& self, std::vector<int> atoms, double dx, double dy) {
+                Document& d = self.edit();
                 requireFinite(dx), requireFinite(dy);
                 transformAtoms(d, selectedAtoms(d, std::move(atoms)), QTransform::fromTranslate(dx, dy));
             },
@@ -481,7 +548,8 @@ NB_MODULE(_penzene, m) {
             "Move atoms by (dx, dy) points; [] moves all atoms. Duplicate indices move once. (since 2.1)")
         .def(
             "set_position",
-            [](Document& d, int atom, double x, double y) {
+            [](PyDocument& self, int atom, double x, double y) {
+                Document& d = self.edit();
                 requireFinite(x), requireFinite(y);
                 const QPointF by = QPointF(x, y) - atomAt(d, atom).pos;
                 transformAtoms(d, {atom}, QTransform::fromTranslate(by.x(), by.y()));
@@ -489,7 +557,8 @@ NB_MODULE(_penzene, m) {
             "atom"_a, "x"_a, "y"_a, "Place an atom at (x, y) in points. (since 2.1)")
         .def(
             "flip",
-            [](Document& d, std::vector<int> atoms, bool horizontal) {
+            [](PyDocument& self, std::vector<int> atoms, bool horizontal) {
+                Document& d = self.edit();
                 atoms = selectedAtoms(d, std::move(atoms));
                 if (atoms.empty()) return;
                 Document part;
@@ -506,7 +575,8 @@ NB_MODULE(_penzene, m) {
             "As in the app, wedges stay wedges (a mirror reverses chirality) and explicit double-bond sides flip. (since 2.1)")
         .def(
             "rotate",
-            [](Document& d, std::vector<int> atoms, double degrees, std::optional<std::pair<double, double>> about) {
+            [](PyDocument& self, std::vector<int> atoms, double degrees, std::optional<std::pair<double, double>> about) {
+                Document& d = self.edit();
                 requireFinite(degrees);
                 atoms = selectedAtoms(d, std::move(atoms));
                 QPointF c;
@@ -524,7 +594,8 @@ NB_MODULE(_penzene, m) {
             "[] means all atoms; bonds and wedges stay attached. (since 2.1)")
         .def(
             "remove_atoms",
-            [](Document& d, std::vector<int> atoms) {
+            [](PyDocument& self, std::vector<int> atoms) {
+                Document& d = self.edit();
                 for (int i : atoms)
                     if (i < 0 || i >= int(d.atoms.size())) throw nb::index_error("no such atom");
                 std::sort(atoms.begin(), atoms.end());
@@ -536,7 +607,8 @@ NB_MODULE(_penzene, m) {
             "indices taken before are stale: remove everything in one call. (since 2.0)")
         .def(
             "remove_bonds",
-            [](Document& d, std::vector<int> bonds) {
+            [](PyDocument& self, std::vector<int> bonds) {
+                Document& d = self.edit();
                 for (int i : bonds)
                     if (i < 0 || i >= int(d.bonds.size())) throw nb::index_error("no such bond");
                 std::sort(bonds.begin(), bonds.end());
@@ -567,7 +639,8 @@ NB_MODULE(_penzene, m) {
             "site with more than one bond, or a fragment that doesn't parse. (since 2.0)")
         .def(
             "hotkeys",
-            [](Document& d, int atom, const std::string& keys, std::optional<int> bond) {
+            [](PyDocument& self, int atom, const std::string& keys, std::optional<int> bond) {
+                Document& d = self.edit();
                 edit::Hotspot h{bond ? -1 : atom, bond.value_or(-1)};
                 if (h.atom >= int(d.atoms.size()) || h.bond >= int(d.bonds.size()))
                     throw nb::index_error("no such atom or bond");
@@ -582,7 +655,8 @@ NB_MODULE(_penzene, m) {
             "Type hotkeys with this atom as the hotspot (or atom=-1, bond=i for a bond). "
             "Returns the final (atom, bond) hotspot. (since 0.4)")
         .def(
-            "clean", [](Document& d, std::vector<int> atoms) { d = chem::clean2D(d, atoms); }, "atoms"_a = std::vector<int>{},
+            "clean", [](PyDocument& self, std::vector<int> atoms) { self.edit() = chem::clean2D(self.read(), atoms); },
+            "atoms"_a = std::vector<int>{},
             "Lay out afresh with RDKit; with atoms, only the molecules containing them. (since 0.4)")
         .def("to_smiles", [](const Document& d) { return chem::toSmiles(d); }, "Canonical SMILES (\"\" if the drawing isn't valid chemistry), as CXSMILES carrying only the stereo groups (&1, or1) when there are any. "
              "Partial single bonds aren't bonds here, so a transition state gives its reactants as separate molecules. (since 0.4)")
@@ -592,7 +666,7 @@ NB_MODULE(_penzene, m) {
         .def("to_json", [](const Document& d) { return d.toJson().toStdString(); }, "The .penz document (JSON). (since 0.4)")
         .def(
             "bounds",
-            [](Document& d, std::vector<int> atoms) {
+            [](const Document& d, std::vector<int> atoms) {
                 Document part = d;
                 if (!atoms.empty()) {
                     atoms = selectedAtoms(d, std::move(atoms));

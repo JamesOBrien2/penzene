@@ -74,10 +74,16 @@ std::vector<DrawingStyle> drawingStyles() {
     return out;
 }
 
+// Called many times per paint, so only a name that isn't built in reads the user's styles folder;
+// a saved style can't take a built-in name.
 DrawingStyle drawingStyle(const QString& name) {
-    for (const auto& s : drawingStyles())
+    const auto& builtins = builtInDrawingStyles();
+    if (name.isEmpty()) return builtins[0];
+    for (const auto& s : builtins)
         if (s.name == name) return s;
-    return builtInDrawingStyles()[0];
+    for (const auto& s : userDrawingStyles())
+        if (s.name == name) return modelStyle(s);
+    return builtins[0];
 }
 // Carbons are skeletal unless alone or the document asks for their labels.
 static bool hasLabel(const Document& doc, int i, const std::vector<int>& degree) {
@@ -1618,6 +1624,27 @@ Legend placeLegend(const QRectF& plot, QSizeF size, const std::vector<QPointF>& 
         if (left || scale > best.scale) best = {r, scale};
     }
     return best;
+}
+
+std::vector<std::vector<QPointF>> thinTrace(const std::vector<QPointF>& points) {
+    std::vector<std::vector<QPointF>> runs;
+    bool start = true;
+    for (size_t i = 0; i < points.size();) {
+        if (!std::isfinite(points[i].y())) { start = true, ++i; continue; }
+        if (start) runs.emplace_back(), start = false;
+        const size_t first = i;
+        const double column = std::floor(points[i].x());
+        size_t low = i, high = i;
+        for (; i < points.size() && std::isfinite(points[i].y()) && std::floor(points[i].x()) == column; ++i) {
+            if (points[i].y() < points[low].y()) low = i;
+            if (points[i].y() > points[high].y()) high = i;
+        }
+        size_t last = first;
+        runs.back().push_back(points[first]);
+        for (size_t k : {std::min(low, high), std::max(low, high), i - 1})
+            if (k > last) runs.back().push_back(points[last = k]);
+    }
+    return runs;
 }
 
 QStringList nmrshiftdbNotice() {

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import struct
 import zlib
 import xml.etree.ElementTree as ET
@@ -487,6 +488,53 @@ with open(library) as f:
 assert sdf.count("$$$$") == 2 and "> <ID>\ncpd-3\n" in sdf and "> <R1>\nOC\n" in sdf
 
 print("python ok", pz.__version__)
+
+# doc.atoms and doc.bonds are lists of snapshots: copied from the drawing once, shared by later reads
+# until an edit, and never pointing into it (an atom kept across an edit used to read freed memory).
+def fields(doc):
+    return ([(a.symbol, a.label, round(a.x, 6), round(a.y, 6), a.charge, a.isotope, a.radicals, a.partial, a.color)
+             for a in doc.atoms], [(b.a, b.b, b.order, b.style, b.color) for b in doc.bonds])
+
+
+def failed_hotkeys(doc):  # the n is typed before the ~ is refused
+    try:
+        doc.hotkeys(0, "n~")
+    except ValueError:
+        assert doc.atoms[0].symbol == "N"
+    else:
+        raise AssertionError("~ should not be a hotkey")
+
+
+for edit in (lambda d: d.set_charge(0, 1), lambda d: d.add_atom("N", 40, 40),
+             lambda d: [d.add_atom("O", i, i) for i in range(200)],
+             lambda d: d.add_bond(0, 2), lambda d: d.add_eta_bond(d.add_atom("Pd", 0, 40), [0, 1]),
+             lambda d: d.set_label(0, "N"), lambda d: d.set_label(0, "R", generic=True),
+             lambda d: d.set_bond_order(0, 2), lambda d: d.set_bond_style(0, "wedge"),
+             lambda d: d.set_radicals(0, 1), lambda d: d.set_partial(0, -1), lambda d: d.show_symbol(0),
+             lambda d: d.set_color([0], "red", [0]), lambda d: d.move_atoms([], 5, 6), lambda d: d.set_position(0, 7, 8),
+             lambda d: d.flip(), lambda d: d.rotate(degrees=30), lambda d: d.remove_atoms([0]),
+             lambda d: d.remove_bonds([0]), lambda d: d.hotkeys(0, "n"), failed_hotkeys,
+             lambda d: d.clean()):
+    doc = pz.from_smiles("CCO")
+    doc.rotate(degrees=20)  # so clean() has something to do
+    atoms, bonds, was = doc.atoms, doc.bonds, fields(doc)
+    edit(doc)
+    assert fields(doc) == fields(pz.from_json(doc.to_json())), "a read after an edit must show it"
+    assert fields(types.SimpleNamespace(atoms=atoms, bonds=bonds)) == was, "lists read before it must not change"
+    assert fields(doc) != was, "each edit here changes an atom or a bond"
+
+doc = pz.from_smiles("CCO")
+first = doc.atoms[0]
+held = sys.getrefcount(first)
+assert isinstance(doc.atoms, list) and doc.atoms == doc.atoms and doc.atoms.index(doc.atoms[2]) == 2
+doc.atoms.clear(), doc.bonds.append(None)  # a returned list is the script's own
+assert doc.atoms[0] is first and len(doc.atoms) == 3 and len(doc.bonds) == 2
+doc.bond_between(0, 1), doc.bounds([0]), doc.to_svg()  # reading the drawing isn't an edit
+assert doc.atoms[0] is first and sys.getrefcount(first) == held
+doc.set_charge(1, 1)
+assert sys.getrefcount(first) == held - 1, "the drawing keeps an atom it has read, until an edit"
+del doc
+assert first.symbol == "C"
 
 # Type stubs: in a development build, the committed ones match the module (regenerate with
 # `pixi run stubs`); from an installed wheel, they ship with it.

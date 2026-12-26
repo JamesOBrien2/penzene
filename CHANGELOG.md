@@ -6,6 +6,13 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Pointing, dragging and zooming with many atoms selected no longer lags: the selection's tint is kept until the drawing or the selection changes, and is built much faster when it does. An arrow or text over a selected ring no longer leaves holes in the tint.
+- Moving the pointer, dragging out a bond and selecting by rectangle or lasso stay quick on large drawings: the canvas keeps the drawn page and grid instead of redrawing them at every move.
+- The NMR panel stays quick with a large experimental spectrum on high-resolution displays: moving the pointer or editing no longer redraws every sample.
+- Rotating a selected molecule in 3D no longer slows down with the other molecules on the page, and works when one of them has an impossible valence.
+- Python loops that look atoms up through `doc.atoms[i]` or `doc.bonds[i]` run many times faster in large drawings. Atoms, bonds and lists a script keeps are now true snapshots: they no longer change, or turn into garbage, when the drawing is edited, so read `doc.atoms` again after an edit.
+- Saved drawing styles no longer slow down drawing, exporting, starting the app or opening the templates panel: drawings in a built-in style don't read the saved styles' files.
+- Editing, moving and undoing stay quick in drawings with many compound numbers, above all with many pages.
 - Large PNGs exported from Penzene open up to about 3.5 times faster. Very large ones that were refused now open, as do ones whose picture is damaged but whose drawing is intact.
 - An η bond to an allyl, another odd run or a whole ring draws a curve along the atoms it holds, with single bonds, as IUPAC recommends, and ends on it; alkenes and dienes keep their double bonds. An allyl's labelled end carbon reads CH₂, not CH₃ (#766).
 - A bold bond's ends are cut along the double bonds beside it, and a bold double bond's along its neighbours, so a ring's bold front edge has no step at its corners (#763).
