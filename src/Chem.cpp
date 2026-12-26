@@ -3099,11 +3099,30 @@ int atomicNumber(const std::string& sym) {
 
 namespace chem {
 
+// The connected pieces of a drawing holding any of `atoms`: the part's atom i is the drawing's kept[i].
+static Document piecesWith(const Document& doc, const std::vector<int>& atoms, std::vector<int>& kept) {
+    const auto joined = doc.joined();
+    std::vector<int> index(doc.atoms.size(), -1), todo;
+    auto reach = [&](int i) { if (index[i] < 0) index[i] = 0, todo.push_back(i); };
+    for (int i : atoms) reach(i);
+    for (size_t k = 0; k < todo.size(); ++k)
+        for (int nb : joined[todo[k]]) reach(nb);
+    Document part;
+    for (int i = 0; i < int(doc.atoms.size()); ++i)
+        if (index[i] >= 0) index[i] = int(kept.size()), kept.push_back(i), part.atoms.push_back(doc.atoms[i]);
+    for (auto& a : part.atoms)
+        for (int& i : a.attachments) i = index[i];
+    for (Bond b : doc.bonds)
+        if (index[b.a] >= 0) b.a = index[b.a], b.b = index[b.b], part.bonds.push_back(b);
+    return part;
+}
+
 // Depth always comes from an embedding; a MOL file's own z isn't kept
 // on import, so a drawn 3D structure gets a fresh conformer. Keep z to use it.
 std::optional<Pose3D> pose3D(const Document& doc, const std::vector<int>& atoms) {
     if (atoms.empty()) return std::nullopt;
-    auto mol = drawingMol(doc);
+    std::vector<int> kept;  // only these molecules: embedding is slow, and one elsewhere may be invalid
+    auto mol = drawingMol(piecesWith(doc, atoms, kept));
     perceive(*mol);  // chiral tags from the wedges, which the embedding keeps
     RWMol withH(*mol);
     try {
@@ -3125,7 +3144,7 @@ std::optional<Pose3D> pose3D(const Document& doc, const std::vector<int>& atoms)
     const int n = int(atoms.size());
     Eigen::MatrixXd P(3, n), Q(3, n);
     for (int k = 0; k < n; ++k) {
-        const auto& p = conf.getAtomPos(atoms[k]);
+        const auto& p = conf.getAtomPos(std::lower_bound(kept.begin(), kept.end(), atoms[k]) - kept.begin());
         P.col(k) << p.x, p.y, p.z;
         Q.col(k) << doc.atoms[atoms[k]].pos.x() / kScale, -doc.atoms[atoms[k]].pos.y() / kScale, 0;
     }
@@ -3157,11 +3176,12 @@ Document project3D(const Document& doc, const Pose3D& pose, double aboutX, doubl
         out.atoms[pose.atoms[k]].pos = QPointF((x2 + pose.centre[0]) * kScale, -(y1 + pose.centre[1]) * kScale);
     }
     // Wedges for the new view: the drawing's own stereo (chiral tags), placed by RDKit.
-    auto mol = drawingMol(doc);
+    std::vector<int> kept;
+    auto mol = drawingMol(piecesWith(doc, pose.atoms, kept));
     if (!perceive(*mol)) return out;
     auto& conf = mol->getConformer();
-    for (int i = 0; i < int(out.atoms.size()); ++i)
-        conf.setAtomPos(i, {out.atoms[i].pos.x() / kScale, -out.atoms[i].pos.y() / kScale, 0});
+    for (size_t i = 0; i < kept.size(); ++i)
+        conf.setAtomPos(i, {out.atoms[kept[i]].pos.x() / kScale, -out.atoms[kept[i]].pos.y() / kScale, 0});
     for (auto* b : mol->bonds()) b->setBondDir(RDKit::Bond::NONE);
     RDKit::Chirality::wedgeMolBonds(*mol, &conf);
     std::vector<bool> moved(out.atoms.size());
@@ -3169,8 +3189,9 @@ Document project3D(const Document& doc, const Pose3D& pose, double aboutX, doubl
     for (auto& b : out.bonds)
         if (moved[b.a] && moved[b.b] && (b.stereo == BondStereo::Wedge || b.stereo == BondStereo::Hash)) b.stereo = BondStereo::None;
     for (const auto* b : mol->bonds()) {
-        const int i = int(b->getBeginAtomIdx()), j = int(b->getEndAtomIdx());
-        if (i >= int(out.atoms.size()) || j >= int(out.atoms.size()) || !moved[i]) continue;
+        if (b->getBeginAtomIdx() >= kept.size() || b->getEndAtomIdx() >= kept.size()) continue;  // in an abbreviation
+        const int i = kept[b->getBeginAtomIdx()], j = kept[b->getEndAtomIdx()];
+        if (!moved[i]) continue;
         const int k = out.bondBetween(i, j);
         if (k < 0 || (b->getBondDir() != RDKit::Bond::BEGINWEDGE && b->getBondDir() != RDKit::Bond::BEGINDASH)) continue;
         out.bonds[k].a = i, out.bonds[k].b = j;
