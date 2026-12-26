@@ -3,15 +3,20 @@ name: RDKit
 # Builds and caches the RDKit that release packages ship (cmake/build-rdkit.sh: no ChemDraw
 # library, #233). Tag builds can only use caches saved on main, so this runs there whenever
 # the script or the lock file changes; release.yml and wheels.yml restore the same key.
+# GitHub drops a cache unused for 7 days, and then every PR builds its own RDKit (about 90 minutes
+# over the four systems), so this also restores it every three days, or rebuilds it if it's gone.
 on:
   push:
     branches: [main]
     paths: ['cmake/build-rdkit.sh', 'pixi.lock', '.github/workflows/rdkit.yml']
+  schedule:
+    - cron: '41 4 */3 * *'
   workflow_dispatch:
 
 jobs:
   build:
     strategy:
+      fail-fast: false   # one system's failure shouldn't cost the others their cache
       matrix:
         runner: [macos-15, macos-15-intel, ubuntu-22.04, windows-2022]  # one Linux build (conda gcc) serves 22.04 and 24.04
     runs-on: ${{ matrix.runner }}
