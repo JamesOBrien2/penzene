@@ -47,35 +47,59 @@ struct Piece {
 };
 std::vector<Piece> pieces(const Document& doc, QSet<int> atoms, QSet<int> arrows, QSet<int> texts);
 
-// What these atoms, bonds between them, arrows and texts cover, as one smooth outline:
-// overlaps merged, so it fills with one even tint. A ring whose atoms are all in it is filled inside too.
-QPainterPath shapeOf(const Document& doc, const std::vector<QRectF>& labels, const QSet<int>& atoms, const QSet<int>& arrows,
-                     const QSet<int>& texts) {
+// The overlaps of these paths (at least one) merged. Halves first: a union costs more the bigger its sides are.
+QPainterPath merged(const QPainterPath* first, const QPainterPath* last) {
+    if (last - first == 1) return first->simplified();
+    const QPainterPath* middle = first + (last - first) / 2;
+    return merged(first, middle).united(merged(middle, last));
+}
+
+// What these atoms, bonds between them, arrows and texts cover, as smooth outlines clear of each other:
+// overlaps merged, so they fill with one even tint. A ring whose atoms are all in it is filled inside too.
+std::vector<QPainterPath> shapeOf(const Document& doc, const std::vector<QRectF>& labels, const QSet<int>& atoms,
+                                  const QSet<int>& arrows, const QSet<int>& texts) {
     QPainterPathStroker thick;
     thick.setWidth(10), thick.setCapStyle(Qt::RoundCap), thick.setJoinStyle(Qt::RoundJoin);
-    QPainterPath shape;
-    shape.setFillRule(Qt::WindingFill);  // overlaps add up, not cancel into holes
+    std::vector<QPainterPath> parts;
+    auto rounded = [&](const QRectF& box, double radius) { parts.emplace_back().addRoundedRect(box, radius, radius); };
     for (const Bond& b : doc.bonds)
         if (atoms.contains(b.a) && atoms.contains(b.b)) {
             QPainterPath line(doc.atoms[b.a].pos);
             line.lineTo(doc.atoms[b.b].pos);
-            shape.addPath(thick.createStroke(line));
+            parts.push_back(thick.createStroke(line));
         }
     for (int i : atoms) {
-        shape.addEllipse(doc.atoms[i].pos, 6, 6);
-        if (i < int(labels.size()) && !labels[i].isEmpty()) shape.addRoundedRect(labels[i].adjusted(-2, -2, 2, 2), 4, 4);  // all of OH, NH₂
+        parts.emplace_back().addEllipse(doc.atoms[i].pos, 6, 6);
+        if (i < int(labels.size()) && !labels[i].isEmpty()) rounded(labels[i].adjusted(-2, -2, 2, 2), 4);  // all of OH, NH₂
     }
     for (const auto& r : chem::rings(doc))
         if (std::all_of(r.begin(), r.end(), [&](int i) { return atoms.contains(i); })) {
             QPolygonF ring;
             for (int i : r) ring << doc.atoms[i].pos;
-            QPainterPath inside;
-            inside.addPolygon(ring);
-            shape = shape.simplified().united(inside);  // united, whichever way round the ring runs
+            parts.emplace_back().addPolygon(ring);
         }
-    for (int i : arrows) shape.addPath(thick.createStroke(arrowPath(doc.arrows[i])));
-    for (int i : texts) shape.addRoundedRect(textPath(doc.texts[i], documentStyle(doc)).boundingRect().adjusted(-3, -3, 3, 3), 3, 3);
-    return shape.simplified();
+    for (int i : arrows) parts.push_back(thick.createStroke(arrowPath(doc.arrows[i])));
+    for (int i : texts) rounded(textPath(doc.texts[i], documentStyle(doc)).boundingRect().adjusted(-3, -3, 3, 3), 3);
+
+    // Merge only what can overlap: parts linked by touching boxes. Molecules apart stay apart.
+    std::vector<std::pair<QRectF, int>> boxes;  // left to right, each with its part
+    for (const QPainterPath& part : parts) boxes.push_back({part.boundingRect(), int(boxes.size())});
+    std::sort(boxes.begin(), boxes.end(), [](const auto& x, const auto& y) { return x.first.left() < y.first.left(); });
+    std::vector<QPainterPath> shapes;
+    std::vector<bool> taken(boxes.size());
+    for (size_t k = 0; k < boxes.size(); ++k) {
+        if (taken[k]) continue;
+        std::vector<size_t> linked{k};
+        taken[k] = true;
+        for (size_t at = 0; at < linked.size(); ++at)
+            for (size_t j = k; j < boxes.size() && boxes[j].first.left() <= boxes[linked[at]].first.right(); ++j)
+                if (!taken[j] && boxes[j].first.intersects(boxes[linked[at]].first)) taken[j] = true, linked.push_back(j);
+        std::sort(linked.begin(), linked.end());  // neighbours stay together in the halves
+        std::vector<QPainterPath> cluster;
+        for (size_t j : linked) cluster.push_back(parts[boxes[j].second]);
+        shapes.push_back(merged(cluster.data(), cluster.data() + cluster.size()));
+    }
+    return shapes;
 }
 
 // Around these atoms, arrows and texts, clear of the atoms' labels' centres; empty without extent.
@@ -590,6 +614,7 @@ void Canvas::refresh() {
         painted.texts.erase(painted.texts.begin() + editingText_);  // the editor shows it instead
     paintDocument(p, painted, {theme_.ink, theme_.error, 0, &labels_, markValenceErrors_});
     p.end();
+    selectionShape_.reset();
     // The scene grows to hold the drawing and its page with room to spare, never shrinking under the view (#326).
     const QRectF drawn = documentBounds(doc_).united(pageRect(doc_)).adjusted(-2000, -2000, 2000, 2000);
     if (!scene()->sceneRect().contains(drawn)) scene()->setSceneRect(scene()->sceneRect().united(drawn));
@@ -708,7 +733,7 @@ void Canvas::drawRulers(QPainter* p) {
     p->restore();
 }
 
-QPainterPath Canvas::groupShape(int group) const {
+std::vector<QPainterPath> Canvas::groupShape(int group) const {
     QSet<int> atoms, arrows, texts;
     for (int i = 0; i < int(doc_.atoms.size()); ++i)
         if (doc_.atoms[i].group == group) atoms.insert(i);
@@ -719,6 +744,17 @@ QPainterPath Canvas::groupShape(int group) const {
     return shapeOf(doc_, labels_, atoms, arrows, texts);
 }
 
+// Kept until refresh(), which clears it for a change to the drawing or its labels, or another selection.
+// A drag that ends where it began can put doc_ back without a refresh, so that is compared too.
+const std::vector<QPainterPath>& Canvas::selectionShape() {
+    const std::array selection{selectedAtoms_, selectedArrows_, selectedTexts_};
+    if (!selectionShape_ || selection != shapedSelection_ || !(doc_ == shown_)) {
+        selectionShape_ = shapeOf(doc_, labels_, selectedAtoms_, selectedArrows_, selectedTexts_);
+        shapedSelection_ = selection;
+    }
+    return *selectionShape_;
+}
+
 void Canvas::drawForeground(QPainter* p, const QRectF&) {
     QColor sel = theme_.accent, hover = theme_.accent, line = theme_.accent;
     sel.setAlpha(90), hover.setAlpha(60);
@@ -726,27 +762,27 @@ void Canvas::drawForeground(QPainter* p, const QRectF&) {
     if (drag_ == Drag::Erase) {
         QColor pending = theme_.error;
         pending.setAlpha(90);
-        p->fillPath(shapeOf(doc_, labels_, eraseAtoms_, eraseArrows_, eraseTexts_), pending);
+        for (const QPainterPath& shape : shapeOf(doc_, labels_, eraseAtoms_, eraseArrows_, eraseTexts_)) p->fillPath(shape, pending);
         QPen pen(pending, 6, Qt::SolidLine, Qt::RoundCap);
         pen.setCosmetic(true);
         p->setPen(pen);
         for (int i : eraseBonds_)
             p->drawLine(doc_.atoms[doc_.bonds[i].a].pos, doc_.atoms[doc_.bonds[i].b].pos);
     }
-    // The selection is one smooth tinted shape, however its atoms, bonds, arrows and text overlap.
+    // The selection is smooth tinted shapes, however its atoms, bonds, arrows and text overlap.
     if (!selectedAtoms_.isEmpty() || !selectedArrows_.isEmpty() || !selectedTexts_.isEmpty()) {
-        const QPainterPath shape = shapeOf(doc_, labels_, selectedAtoms_, selectedArrows_, selectedTexts_);
-        p->fillPath(shape, sel);
+        const std::vector<QPainterPath>& shapes = selectionShape();
+        for (const QPainterPath& shape : shapes) p->fillPath(shape, sel);
         QPen edge(line, 1.5);
         edge.setCosmetic(true);  // a hairline at any zoom
-        p->strokePath(shape, edge);
+        for (const QPainterPath& shape : shapes) p->strokePath(shape, edge);
     }
     const int hovered = hoverAtom_ >= 0 ? doc_.atoms[hoverAtom_].group
                         : hoverBond_ >= 0 ? doc_.atoms[doc_.bonds[hoverBond_].a].group : -1;
     if (hovered >= 0 && tool_ == Tool::Select && !(hoverAtom_ >= 0 && selectedAtoms_.contains(hoverAtom_))) {
         QPen dashed(line, 1.5, Qt::DashLine);  // pointing at a grouped thing shows its group (#410)
         dashed.setCosmetic(true);
-        p->strokePath(groupShape(hovered), dashed);
+        for (const QPainterPath& shape : groupShape(hovered)) p->strokePath(shape, dashed);
     }
     p->setPen(QPen(theme_.hotspot, 1.5));
     p->setBrush(Qt::NoBrush);

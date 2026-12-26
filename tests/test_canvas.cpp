@@ -431,6 +431,117 @@ TEST_CASE("select and delete, charges") {
     CHECK(f.canvas.document().atoms.size() == 2);
 }
 
+// The selection's outlines as a picture, whichever order they were built in.
+static QImage tinted(Canvas& canvas) {
+    QImage image(1200, 900, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    QPainter p(&image);
+    p.translate(600, 450);
+    p.scale(3, 3);
+    for (const QPainterPath& shape : canvas.selectionShape()) p.fillPath(shape, QColor(0, 0, 255, 90));
+    return image;
+}
+
+TEST_CASE("the selection's outlines are kept while only the pointer moves, and never go stale") {
+    Fixture f;
+    f.canvas.setTool(Canvas::Tool::Select);
+    Document d = *chem::fromSmiles("c1ccccc1CCO");
+    f.canvas.setDocumentSilently(d);
+    auto fresh = [&] {  // the same drawing and selection in a canvas that has kept nothing
+        Fixture other;
+        other.canvas.setDocumentSilently(f.doc());
+        other.canvas.setSelection(f.canvas.selection());
+        return tinted(other.canvas) == tinted(f.canvas);
+    };
+    f.canvas.selectAll();
+    f.canvas.grab();
+    const QPainterPath* kept = f.canvas.selectionShape().data();
+    for (int i : {0, 3, 8}) {
+        f.hover(f.doc().atoms[i].pos);
+        f.canvas.grab();
+        CHECK(f.canvas.hotspotAtom() == i);
+        CHECK(f.canvas.selectionShape().data() == kept);  // not built again
+    }
+    f.canvas.zoomBy(1.2);
+    f.canvas.grab();
+    CHECK(f.canvas.selectionShape().data() == kept);
+    CHECK(fresh());
+
+    QImage before = tinted(f.canvas);
+    auto changed = [&] { return tinted(f.canvas) != std::exchange(before, tinted(f.canvas)); };
+    const QPointF from = f.doc().atoms[3].pos;
+    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from));
+    for (double step : {12, 20}) {  // a live drag changes the drawing without a documentChanged
+        const QPoint to = f.at(from + QPointF(step, step));
+        QMouseEvent move(QEvent::MouseMove, to, f.canvas.viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(f.canvas.viewport(), &move);
+        CHECK(changed());
+        CHECK(fresh());
+    }
+    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from + QPointF(20, 20)));
+    CHECK(fresh());
+    REQUIRE(f.undo.count() == 1);
+    f.undo.undo();
+    CHECK(changed());
+    CHECK(fresh());
+    f.canvas.setSelection({0, 1, 2});
+    CHECK(changed());
+    CHECK(fresh());
+    f.canvas.setSelection({6, 7, 8});  // as many, but others
+    CHECK(changed());
+    CHECK(fresh());
+    Document styled = f.doc();
+    styled.labelRatio = 1.4;  // only OH's box grows
+    f.canvas.setDocumentSilently(styled);
+    CHECK(changed());
+    CHECK(fresh());
+
+    // A TLC spot's Rf dragged away goes back beside it, which leaves the drawing as it was.
+    Document plate;
+    plate.arrows = {{{0, 0}, {60, 100}, ArrowKind::Box}, {{0, 10}, {60, 10}, ArrowKind::Line}, {{0, 90}, {60, 90}, ArrowKind::Line},
+                    {{20, 45}, {30, 55}, ArrowKind::Ellipse}};
+    plate.arrows[0].plate = true;
+    f.canvas.setDocumentSilently({});
+    f.canvas.commit(plate, "Plate");
+    REQUIRE(f.doc().texts.size() == 1);
+    f.canvas.setSelection({}, {}, {0});
+    before = tinted(f.canvas);
+    const Document placed = f.doc();
+    const QPointF label = placed.texts[0].pos + QPointF(4, -2);
+    const QPoint away = f.at(label + QPointF(30, 20));
+    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(label));
+    QMouseEvent move(QEvent::MouseMove, away, f.canvas.viewport()->mapToGlobal(away), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(f.canvas.viewport(), &move);
+    CHECK(tinted(f.canvas) != before);
+    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
+    REQUIRE(f.doc() == placed);
+    CHECK_FALSE(changed());
+}
+
+TEST_CASE("the selection's tint is even: overlaps merge without holes, and things apart keep outlines of their own") {
+    Fixture f;
+    const Document ring = *chem::fromSmiles("c1ccccc1");
+    const QPointF centre = documentBounds(ring).center();
+    auto shapes = [&](const Document& d) {
+        f.canvas.setDocumentSilently(d);
+        f.canvas.selectAll();
+        return f.canvas.selectionShape();
+    };
+    Document d = ring;
+    d.append(ring, {100, 0});
+    CHECK(shapes(d).size() == 2);
+    d = ring;
+    d.append(ring, {20, 5});
+    CHECK(shapes(d).size() == 1);
+
+    d = ring;
+    d.arrows.push_back({centre - QPointF(40, 0), centre + QPointF(40, 0)});
+    d.texts.push_back({centre, "heat"});
+    const auto merged = shapes(d);
+    REQUIRE(merged.size() == 1);
+    for (double x : {-35, -14, -5, 0, 5, 14, 35}) CHECK(merged[0].contains(centre + QPointF(x, 0)));
+}
+
 TEST_CASE("Alt-drag on empty space selects what a freehand loop takes in (#499)") {
     Fixture f;
     Document d;  // any rectangle round atoms 0 and 2 takes in atom 1 too
