@@ -3132,6 +3132,31 @@ TEST_CASE("a spectrum's legend takes the emptier top corner and the sticks keep 
     clear(l, both);
 }
 
+TEST_CASE("a spectrum's trace keeps what each pixel column shows, and its gaps") {
+    const double gap = std::nan("");
+    std::vector<QPointF> points;
+    for (int i = 0; i < 50000; ++i) points.push_back({i / 500.0, i % 2 ? 1.0 : -1.0});  // 100 columns
+    points[20123].setY(90);  // one-sample peaks
+    points[30123].setY(-70);
+    auto has = [](const std::vector<QPointF>& run, QPointF p) { return std::find(run.begin(), run.end(), p) != run.end(); };
+    for (bool reversed : {false, true}) {
+        if (reversed) std::reverse(points.begin(), points.end());
+        const auto runs = thinTrace(points);
+        REQUIRE(runs.size() == 1);
+        CHECK(runs[0].size() <= 400);
+        CHECK(runs[0].front() == points.front());
+        CHECK(runs[0].back() == points.back());
+        CHECK(has(runs[0], {20123 / 500.0, 90}));
+        CHECK(has(runs[0], {30123 / 500.0, -70}));
+    }
+    using Runs = std::vector<std::vector<QPointF>>;
+    const std::vector<QPointF> sparse{{0, 1}, {3, 2}, {1, 5}, {7, 0}, {-2, 4}};  // out of order, a point a column
+    CHECK(thinTrace(sparse) == Runs{sparse});
+    CHECK(thinTrace({{0, gap}, {5.1, 1}, {5.2, 2}, {5.3, gap}, {5.4, gap}, {5.5, 3}, {5.6, 9}, {5.7, 4}, {6, gap}})
+          == Runs{{{5.1, 1}, {5.2, 2}}, {{5.5, 3}, {5.6, 9}, {5.7, 4}}});  // a gap within a column too
+    CHECK(thinTrace({}).empty());
+}
+
 TEST_CASE(".penz schema describes every field the app writes (#573)") {
     QFile f(QString(PENZENE_TEST_DATA) + "/../../docs/_static/penz.schema.json");
     REQUIRE(f.open(QIODevice::ReadOnly));
