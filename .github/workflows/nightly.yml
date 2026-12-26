@@ -8,7 +8,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Scheduled runs stop here when the last successful nightly already tested this commit.
+  changed:
+    runs-on: ubuntu-latest
+    permissions: {actions: read}
+    outputs: {run: '${{ steps.check.outputs.run }}'}
+    steps:
+      - id: check
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --status success \
+                 --limit 1 --json headSha --jq '.[0].headSha')
+          echo "last passed: ${last:-none}; this commit: $GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$last" != "$GITHUB_SHA" ]; then echo run=true >> "$GITHUB_OUTPUT"; fi
+
   fuzz:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: {QT_QPA_PLATFORM: offscreen}
@@ -21,6 +37,8 @@ jobs:
         run: PYTHONPATH=build/python pixi run python tests/fuzz.py --seed ${{ github.run_number }} --trials 100000
 
   asan:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: macos-15   # Apple clang's AddressSanitizer; leak checking isn't supported on arm64
     timeout-minutes: 90
     env: {QT_QPA_PLATFORM: offscreen, ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1'}
