@@ -128,6 +128,27 @@ static void drawText(QPainter& p, const QString& s, QPointF baselineLeft, const 
     p.fillPath(path, p.pen().color());
 }
 
+// A line's outline cut into its letters: Qt fills one path far more slowly the more letters it holds (#786).
+static std::vector<QPainterPath> letters(const QPainterPath& line) {
+    std::vector<QPainterPath> out;
+    double right = 0;  // of the letter so far
+    for (int i = 0, end; i < line.elementCount(); i = end) {
+        QPainterPath contour(line.elementAt(i));
+        for (end = i + 1; end < line.elementCount() && !line.elementAt(end).isMoveTo(); ++end) {
+            if (line.elementAt(end).isLineTo()) contour.lineTo(line.elementAt(end));
+            else contour.cubicTo(line.elementAt(end), line.elementAt(end + 1), line.elementAt(end + 2)), end += 2;
+        }
+        const QRectF box = contour.controlPointRect();
+        if (out.empty() || box.left() > right) {  // clear of the last: not a hole in it, or a dot over it
+            out.emplace_back().setFillRule(line.fillRule());
+            right = box.right();
+        }
+        right = std::max(right, box.right());
+        out.back().addPath(contour);
+    }
+    return out;
+}
+
 // Deuterium and tritium use letters; other isotopes keep their element's symbol.
 static QString atomSymbol(const Atom& a) {
     if (a.z == 1 && (a.isotope == 2 || a.isotope == 3)) return a.isotope == 2 ? "D" : "T";
@@ -1518,12 +1539,20 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
             // The text's near edge clear of the atom: pushed out by half its size along the way out.
             const QPointF d = shiftDirection(s.atom), w(fm.horizontalAdvance(text) / 2, fm.capHeight() / 2);
             const QPointF centre = doc.atoms[s.atom].pos + d * ((labeled[s.atom] ? 0.6 : 0.3) + further) * kBondLength + QPointF(d.x() * w.x(), d.y() * w.y());
-            drawText(p, text, centre - QPointF(w.x(), -w.y()), f);
+            const QPointF at = centre - QPointF(w.x(), -w.y());
+            if (style.shiftText) style.shiftText->emplace_back().addText(at, f, text);
+            else drawText(p, text, at, f);
         }
         if (!shifts.empty()) {
             QPointF at(documentBounds(doc).left(), documentBounds(doc).bottom() + 1.2 * fm.height());
             for (const QString& line : QStringList{QObject::tr("Predicted shifts in ppm: 13C (1H); ~ marks a weaker match.")} + nmrshiftdbNotice()) {
-                drawText(p, line, at, f);
+                if (style.shiftText) {
+                    QPainterPath outline;
+                    outline.addText(at, f, line);
+                    for (QPainterPath& letter : letters(outline)) style.shiftText->push_back(std::move(letter));
+                } else {
+                    drawText(p, line, at, f);
+                }
                 at.ry() += 1.2 * fm.height();
             }
         }

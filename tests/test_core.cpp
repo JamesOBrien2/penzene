@@ -3172,9 +3172,9 @@ TEST_CASE("compound numbers keep scheme order, follow their molecules and keep s
 }
 
 // Every allocation this thread makes, to count work rather than time it.
-static thread_local size_t allocations = 0;
+static thread_local size_t allocations = 0, allocatedBytes = 0;
 void* operator new(std::size_t size) {
-    ++allocations;
+    ++allocations, allocatedBytes += size;
     if (void* p = std::malloc(size ? size : 1)) return p;
     throw std::bad_alloc();
 }
@@ -3210,6 +3210,70 @@ TEST_CASE("numbering finds a page's bonded atoms once, not again for every compo
     CHECK(followed(large) < 3 * followed(small));
     auto legends = [&](Document d) { return cost([&] { edit::syncLegends(d); }); };
     CHECK(legends(large) < 3 * legends(small));
+}
+
+TEST_CASE("predicted shifts cost each molecule once, and stay out of the canvas's recording (#786)") {
+    const Document one = *chem::fromSmiles("CC(=O)Nc1ccc(O)cc1");
+    auto page = [&](int molecules) {
+        Document d;
+        for (int i = 0; i < molecules; ++i) d.append(one, {100.0 * i, 0});
+        return d;
+    };
+    const auto single = chem::hoseCodes(one, 5), many = chem::hoseCodes(page(3), 5);
+    REQUIRE(many.size() == 3 * single.size());
+    for (size_t i = 0; i < many.size(); ++i) CHECK(many[i] == single[i % single.size()]);
+    Document mixed;  // atoms of two molecules taking turns
+    mixed.append(*chem::fromSmiles("CCO")), mixed.append(*chem::fromSmiles("CCN"), {60, 0});
+    std::swap(mixed.atoms[1], mixed.atoms[4]);
+    for (Bond& b : mixed.bonds)
+        for (int* end : {&b.a, &b.b}) *end = *end == 1 ? 4 : *end == 4 ? 1 : *end;
+    const auto codes = chem::hoseCodes(mixed, 5), ethanol = chem::hoseCodes(*chem::fromSmiles("CCO"), 5);
+    CHECK(codes[0] == ethanol[0]);
+    CHECK(codes[4] == ethanol[1]);
+    CHECK(codes[2] == ethanol[2]);
+
+    // Twice the molecules take about twice the memory; a copy of the page for each took four times.
+    auto bytes = [](const Document& d) {
+        const size_t before = allocatedBytes;
+        chem::hoseCodes(d, 1);
+        return allocatedBytes - before;
+    };
+    CHECK(bytes(page(400)) < 2.5 * bytes(page(200)));
+
+    // The canvas gets the shifts as outlines, none long, instead of in its recording; they look the same.
+    Document shown = one;
+    shown.showShifts = true;
+    auto record = [](const Document& d, std::vector<QPainterPath>* shiftText) {
+        QPicture picture;
+        QPainter p(&picture);
+        paintDocument(p, d, {.shiftText = shiftText});
+        p.end();
+        return picture;
+    };
+    std::vector<QPainterPath> outlines;
+    QPicture apart = record(shown, &outlines), whole = record(shown, nullptr);
+    CHECK(apart.size() == record(one, nullptr).size());
+    CHECK(outlines.size() > one.atoms.size());
+    for (const QPainterPath& o : outlines) CHECK(o.elementCount() < 1000);  // a line of the notice has thousands
+    auto paint = [&](QPicture& picture, const std::vector<QPainterPath>& over) {
+        const QRectF box = documentBounds(shown).adjusted(-20, -20, 400, 60);
+        QImage image(box.size().toSize() * 2, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(2, 2), p.translate(-box.topLeft());
+        picture.play(&p);
+        p.setRenderHint(QPainter::Antialiasing);  // which playing turns off
+        for (const QPainterPath& o : over) p.fillPath(o, Qt::black);
+        p.end();
+        return image;
+    };
+    const QImage a = paint(apart, outlines), b = paint(whole, {});
+    CHECK(a != paint(apart, {}));
+    int furthest = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x) furthest = std::max(furthest, std::abs(qGray(a.pixel(x, y)) - qGray(b.pixel(x, y))));
+    CHECK(furthest <= 64);  // an edge pixel two letters share, c + d <= 1 of it covered, blends lighter by c * d
 }
 
 TEST_CASE("a spectrum's legend takes the emptier top corner and the sticks keep clear of it (#444)") {

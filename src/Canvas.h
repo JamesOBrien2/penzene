@@ -217,6 +217,7 @@ private:
     double styleScale_ = 1;  // the physical scale already applied to the view
     QPicture picture_;
     std::vector<QRectF> labels_;  // each atom's drawn label box, as painted into picture_
+    std::vector<QPainterPath> shiftText_;  // drawn over picture_: recording this many outlines there is slow (#786)
     Theme theme_;
     bool markValenceErrors_ = true;
     bool grid_ = false, rulers_ = false;

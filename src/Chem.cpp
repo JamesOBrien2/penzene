@@ -3418,12 +3418,23 @@ static std::vector<std::vector<std::string>> hoseCodes(const Document& doc, int 
         }
         ++pieces;
     }
+    std::vector<Document> parts(pieces);  // just their atoms and bonds
+    std::vector<std::vector<int>> keptIn(pieces);  // a part's atom j is the drawing's keptIn[part][j]
+    std::vector<int> place(n);
+    for (int i = 0; i < n; ++i) {
+        place[i] = int(keptIn[piece[i]].size());
+        keptIn[piece[i]].push_back(i), parts[piece[i]].atoms.push_back(doc.atoms[i]);
+    }
+    for (Document& part : parts)
+        for (Atom& a : part.atoms)
+            for (int& i : a.attachments) i = place[i];
+    for (Bond b : doc.bonds) {
+        Document& part = parts[piece[b.a]];
+        b.a = place[b.a], b.b = place[b.b], part.bonds.push_back(b);
+    }
     for (int p = 0; p < pieces; ++p) {
-        std::vector<int> kept, others;  // the part's atom j is the drawing's kept[j]
-        for (int i = 0; i < n; ++i) (piece[i] == p ? kept : others).push_back(i);
-        Document part = doc;
-        part.removeAtoms(others);
-        auto mol = drawingMol(part);
+        const std::vector<int>& kept = keptIn[p];
+        auto mol = drawingMol(parts[p]);
         if (!perceive(*mol)) continue;  // half-perceived: codes the table can't match
         std::vector<int> ranks;
         auto codes = hoseCodesOf(*mol, maxSpheres, classes ? &ranks : nullptr);
