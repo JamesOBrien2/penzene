@@ -18,6 +18,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 - Looking a compound up on PubChem, or checking for updates, gives up after 15 seconds even when the reply trickles in, instead of holding the window for longer (#784).
 - An η bond to an allyl, another odd run or a whole ring draws a curve along the atoms it holds, with single bonds, as IUPAC recommends, and ends on it; alkenes and dienes keep their double bonds. An allyl's labelled end carbon reads CH₂, not CH₃ (#766).
 - A bold bond's ends are cut along the double bonds beside it, and a bold double bond's along its neighbours, so a ring's bold front edge has no step at its corners (#763).
+- Undo history takes far less memory in large drawings: a step keeps only the parts it changed, and a page keeps its last 1,000 steps (#785).
 - A metal can be bonded to a chosen run of neighbouring atoms (an η²-alkene, an η³-allyl, three atoms of a ring): Python's `add_eta_bond(metal, atoms)`, or select them and choose Structure → Join Fragments. The bond meets the atoms' centre, follows them and is saved with the drawing (#758).
 - Double bonds in a ring drawn in perspective, as under a metal, keep a full inner line, evenly inset, instead of a stub or dot on the steep edges (#757).
 - The inner line of a double bond in a ring drawn in perspective stops clear of a bold front edge or a wedge's wide end beside it, instead of touching it (#765).

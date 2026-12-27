@@ -115,14 +115,14 @@ QRectF boxAround(const Document& doc, const QSet<int>& atoms, const QSet<int>& a
 
 class Snapshot : public QUndoCommand {
 public:
-    Snapshot(Canvas* c, Document before, Document after, const QString& text)
+    Snapshot(Canvas* c, KeptDocument before, KeptDocument after, const QString& text)
         : QUndoCommand(text), c_(c), before_(std::move(before)), after_(std::move(after)) {}
-    void undo() override { c_->setDocumentSilently(before_); }
-    void redo() override { c_->setDocumentSilently(after_); }
+    void undo() override { c_->setDocumentSilently(before_.document()); }
+    void redo() override { c_->setDocumentSilently(after_.document()); }
 
 private:
     Canvas* c_;
-    Document before_, after_;
+    KeptDocument before_, after_;
 };
 
 QPointF arrowDirection(int key) {
@@ -416,7 +416,9 @@ void Canvas::commit(const Document& next, const QString& text) {
     }
     if (after == doc_ && !(shown_ == doc_)) refresh();  // a live drag that changes nothing: an Rf's label goes back (#783)
     if (after == doc_) return;  // nothing changed: no undo step, and the file stays clean
-    undo_->push(new Snapshot(this, doc_, after, text));
+    const KeptDocument before(doc_, kept_);
+    kept_ = KeptDocument(after, before);
+    undo_->push(new Snapshot(this, before, kept_, text));
 }
 
 void Canvas::setDocumentSilently(const Document& doc) {
