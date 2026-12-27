@@ -3273,7 +3273,7 @@ TEST_CASE("predicted shifts cost each molecule once, and stay out of the canvas'
     int furthest = 0;
     for (int y = 0; y < a.height(); ++y)
         for (int x = 0; x < a.width(); ++x) furthest = std::max(furthest, std::abs(qGray(a.pixel(x, y)) - qGray(b.pixel(x, y))));
-    CHECK(furthest <= 16);
+    CHECK(furthest <= 64);  // an edge pixel two letters share, c + d <= 1 of it covered, blends lighter by c * d
 }
 
 TEST_CASE("a spectrum's legend takes the emptier top corner and the sticks keep clear of it (#444)") {
