@@ -3456,9 +3456,12 @@ static const std::vector<Shift>& predictAllShifts(const Document& drawn, std::ve
     static const ShiftTable table;
     // Shifts follow the bonding, not where atoms are drawn, so dragging an atom reuses the last answer.
     std::string key;
-    for (const Atom& a : drawn.atoms)
+    for (const Atom& a : drawn.atoms) {
         key += std::to_string(a.z) + ',' + std::to_string(a.charge) + ',' + std::to_string(a.radicals) + ',' +
-               std::to_string(a.isotope) + ',' + a.label.toStdString() + ';';
+               std::to_string(a.isotope) + ',' + std::to_string(a.hydrogens) + ',' + a.label.toStdString();
+        for (int i : a.attachments) key += (a.haptic ? '^' : '~') + std::to_string(i);
+        key += ';';
+    }
     for (const Bond& b : drawn.bonds)
         key += std::to_string(b.a) + '-' + std::to_string(b.b) + ',' + std::to_string(b.order) + ',' +
                std::to_string(int(b.stereo)) + ';';

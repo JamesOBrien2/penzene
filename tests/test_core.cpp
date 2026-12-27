@@ -3099,6 +3099,35 @@ TEST_CASE("predicted shifts follow the bonds, not where the atoms are drawn") {
     CHECK(chem::predictShifts(doc)[1].carbon != before[1].carbon);
 }
 
+TEST_CASE("predicted shifts follow everything they are worked out from, not only the elements and bonds") {
+    auto shifts = [](const Document& d) {
+        std::vector<std::array<double, 4>> out;
+        for (const auto& s : chem::predictShifts(d)) out.push_back({double(s.atom), s.carbon, s.proton, double(s.hydrogens)});
+        return out;
+    };
+    auto changes = [&](const Document& before, const Document& after) {
+        const Document unlike = *chem::fromSmiles("CCCC");  // leaves nothing to reuse
+        shifts(unlike);
+        const auto fresh = shifts(after);
+        shifts(unlike);
+        const auto old = shifts(before);
+        CHECK(shifts(after) == fresh);
+        return old != fresh;
+    };
+    const Document ethanol = *chem::fromSmiles("CCO");
+    Document typed = ethanol;
+    typed.atoms[1].hydrogens = 0;
+    CHECK(changes(ethanol, typed));
+
+    Document allyl = *chem::fromSmiles("C=CCCC");  // a metal on the double bond, then on three carbons
+    allyl.atoms.push_back({.pos = allyl.atoms[1].pos, .z = 0, .attachments = {0, 1}, .haptic = true});
+    allyl.atoms.push_back({.pos = allyl.atoms[1].pos + QPointF(0, -30), .z = 46});
+    allyl.bonds.push_back({5, 6});
+    Document wider = allyl;
+    wider.atoms[5].attachments = {0, 1, 2};
+    CHECK(changes(allyl, wider));
+}
+
 TEST_CASE("compound numbers keep scheme order, follow their molecules and keep series (#504)") {
     const double L = kBondLength;
     Document d;
