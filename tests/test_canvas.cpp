@@ -520,6 +520,29 @@ TEST_CASE("the selection's outlines are kept while only the pointer moves, and n
     CHECK_FALSE(changed());
 }
 
+TEST_CASE("a TLC spot's Rf dragged away shows beside its spot again once let go (#783)") {
+    Fixture f;
+    Document plate;
+    plate.arrows = {{{0, 0}, {60, 100}, ArrowKind::Box}, {{0, 10}, {60, 10}, ArrowKind::Line}, {{0, 90}, {60, 90}, ArrowKind::Line},
+                    {{20, 45}, {30, 55}, ArrowKind::Ellipse}};
+    plate.arrows[0].plate = true;
+    f.canvas.setTool(Canvas::Tool::Select);
+    f.canvas.commit(plate, "Plate");
+    REQUIRE(f.doc().texts.size() == 1);
+    f.canvas.setSelection({}, {}, {0});
+    auto shot = [&] { return f.canvas.grab().toImage(); };
+    const QImage placed = shot();
+    const QPointF label = f.doc().texts[0].pos + QPointF(4, -2);
+    const QPoint away = f.at(label + QPointF(30, 20));
+    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(label));
+    QMouseEvent move(QEvent::MouseMove, away, f.canvas.viewport()->mapToGlobal(away), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(f.canvas.viewport(), &move);
+    CHECK(shot() != placed);
+    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
+    CHECK(shot() == placed);
+    CHECK(f.undo.count() == 1);
+}
+
 TEST_CASE("the selection's tint is even: overlaps merge without holes, and things apart keep outlines of their own") {
     Fixture f;
     const Document ring = *chem::fromSmiles("c1ccccc1");

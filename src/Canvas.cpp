@@ -414,6 +414,7 @@ void Canvas::commit(const Document& next, const QString& text) {
         Text& t = after.texts[k];
         t.pos.rx() -= textPath(t, documentStyle(after)).boundingRect().center().x() - t.pos.x();
     }
+    if (after == doc_ && !(shown_ == doc_)) refresh();  // a live drag that changes nothing: an Rf's label goes back (#783)
     if (after == doc_) return;  // nothing changed: no undo step, and the file stays clean
     undo_->push(new Snapshot(this, doc_, after, text));
 }
