@@ -18,6 +18,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 - A bold bond's ends are cut along the double bonds beside it, and a bold double bond's along its neighbours, so a ring's bold front edge has no step at its corners (#763).
 - A metal can be bonded to a chosen run of neighbouring atoms (an η²-alkene, an η³-allyl, three atoms of a ring): Python's `add_eta_bond(metal, atoms)`, or select them and choose Structure → Join Fragments. The bond meets the atoms' centre, follows them and is saved with the drawing (#758).
 - Double bonds in a ring drawn in perspective, as under a metal, keep a full inner line, evenly inset, instead of a stub or dot on the steep edges (#757).
+- Editing with predicted NMR shifts shown is about three times faster (#786).
 - The inner line of a double bond in a ring drawn in perspective stops clear of a bold front edge or a wedge's wide end beside it, instead of touching it (#765).
 - Two wedges that meet at their wide ends, as on a bridging CH₂, share a mitred corner instead of leaving a notch.
 - Clean lays out a transition state's ring through its partial bonds, and Python's `add_bond` takes `style="partial"`, so an S–H···N or S–H···O=C ring needs no stand-in atoms (#744).

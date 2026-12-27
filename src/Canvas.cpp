@@ -610,10 +610,11 @@ void Canvas::refresh() {
     picture_ = QPicture();
     QPainter p(&picture_);
     labels_.assign(doc_.atoms.size(), {});
+    shiftText_.clear();
     Document painted = doc_;
     if (editingText_ >= 0 && editingText_ < int(painted.texts.size()))
         painted.texts.erase(painted.texts.begin() + editingText_);  // the editor shows it instead
-    paintDocument(p, painted, {theme_.ink, theme_.error, 0, &labels_, markValenceErrors_});
+    paintDocument(p, painted, {theme_.ink, theme_.error, 0, &labels_, markValenceErrors_, &shiftText_});
     p.end();
     selectionShape_.reset();
     // The scene grows to hold the drawing and its page with room to spare, never shrinking under the view (#326).
@@ -662,6 +663,9 @@ void Canvas::drawBackground(QPainter* p, const QRectF& rect) {
             }
     }
     picture_.play(p);
+    p->setRenderHint(QPainter::Antialiasing);
+    for (const QPainterPath& text : shiftText_)
+        if (rect.intersects(text.controlPointRect())) p->fillPath(text, theme_.ink);
 }
 
 // Screen readers hear the hotspot as the canvas's description, updated after every key and

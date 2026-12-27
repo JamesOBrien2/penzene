@@ -6542,3 +6542,18 @@ TEST_CASE("the canvas keeps its drawn background for a hover and never shows a s
     view.shot();
     CHECK(view.drawn == before + 1);
 }
+
+TEST_CASE("predicted shifts show on the canvas in its ink, and go when turned off (#786)") {
+    QUndoStack undo;
+    Canvas canvas(&undo);
+    canvas.resize(600, 400);
+    Document d = *chem::fromSmiles("CCO");
+    auto shot = [&](bool shifts) {
+        d.showShifts = shifts;
+        canvas.setDocumentSilently(d);
+        return canvas.grab().toImage();
+    };
+    const QImage off = shot(false), on = shot(true);
+    CHECK(on != off);
+    CHECK(shot(false) == off);
+}

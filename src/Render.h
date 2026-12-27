@@ -19,6 +19,7 @@ struct RenderStyle {
     double lineWidth = 0;  // > 0 overrides the drawing style's (toolbar icons)
     std::vector<QRectF>* labels = nullptr;  // if set: each atom's drawn label box (empty: none), for the selection's outline
     bool markValenceErrors = true;
+    std::vector<QPainterPath>* shiftText = nullptr;  // if set: gets the predicted shifts' outlines, to fill with ink, instead of drawing them
 };
 
 // Screen colours. Exports and copies always use black ink on a clear
