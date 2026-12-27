@@ -41,7 +41,7 @@ QUrl smilesToNameUrl();
 QByteArray smilesToNameForm(const QString& smiles);
 // The first record's `key` from a PUG REST property table; empty when absent.
 QString property(const QByteArray& json, const QString& key);
-// Blocking GET, or POST of `form` (with a timeout), of `url`'s `key`; empty with `error` set on failure.
-QString fetch(const QUrl& url, const QString& key, QString* error, const QByteArray& form = {});
+// Blocking GET, or POST of `form`, of `url`'s `key`; empty with `error` set on failure, or after `timeout` ms.
+QString fetch(const QUrl& url, const QString& key, QString* error, const QByteArray& form = {}, int timeout = 15000);
 
 }  // namespace pubchem

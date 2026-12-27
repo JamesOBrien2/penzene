@@ -68,15 +68,18 @@ QString property(const QByteArray& json, const QString& key) {
     return rows.isEmpty() ? QString() : rows[0].toObject()[key].toString();
 }
 
-QString fetch(const QUrl& url, const QString& key, QString* error, const QByteArray& form) {
+QString fetch(const QUrl& url, const QString& key, QString* error, const QByteArray& form, int timeout) {
     QNetworkAccessManager net;
     QNetworkRequest request(url);
-    request.setTransferTimeout(15000);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
     QNetworkReply* reply = form.isEmpty() ? net.get(request) : net.post(request, form);
     QEventLoop wait;
     QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
+    // For the whole request: Qt's transfer timeout starts again at every byte, so a trickled reply outlasts it.
+    bool late = false;
+    QTimer::singleShot(timeout, reply, [&] { late = true, reply->abort(); });
     wait.exec(QEventLoop::ExcludeUserInputEvents);  // no closing the window mid-request
+    if (late) return *error = QObject::tr("PubChem took too long to answer."), QString();
     const QByteArray body = reply->readAll();
     const QString value = property(body, key);
     if (value.isEmpty())
