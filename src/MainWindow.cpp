@@ -1707,8 +1707,8 @@ void MainWindow::checkForUpdates(bool quietly) {
     auto* net = new QNetworkAccessManager(this);
     QNetworkRequest request(online::latestReleaseUrl());
     request.setHeader(QNetworkRequest::UserAgentHeader, "Penzene/" PENZENE_VERSION);  // GitHub's API wants one
-    request.setTransferTimeout(15000);
     QNetworkReply* reply = net->get(request);
+    QTimer::singleShot(15000, reply, &QNetworkReply::abort);  // in all, however slowly it trickles in
     connect(reply, &QNetworkReply::finished, this, [this, reply, net, quietly] {
         const auto release = online::parseRelease(reply->readAll());
         const QString error = reply->error() ? reply->errorString() : QString();

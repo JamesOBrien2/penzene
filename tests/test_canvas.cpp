@@ -2589,6 +2589,24 @@ TEST_CASE("a PubChem lookup holds user input until it returns (#171)") {
     CHECK(typing.text() == "a");  // delivered afterwards
 }
 
+TEST_CASE("a PubChem reply that trickles in is given up on in time (#784)") {
+    App app;
+    QTcpServer server;  // a byte now and then, so the connection is never silent; it hangs up in the end
+    REQUIRE(server.listen(QHostAddress::LocalHost));
+    QObject::connect(&server, &QTcpServer::newConnection, [&] {
+        QTcpSocket* s = server.nextPendingConnection();
+        s->write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n");
+        auto* trickle = new QTimer(s);
+        QObject::connect(trickle, &QTimer::timeout, s, [s] { s->write(" "), s->flush(); });
+        trickle->start(20);
+        QTimer::singleShot(5000, s, [s] { s->close(); });
+    });
+    QString error;
+    const QUrl url(QString("http://127.0.0.1:%1/").arg(server.serverPort()));
+    CHECK(pubchem::fetch(url, "SMILES", &error, {}, 300).isEmpty());
+    CHECK(error == "PubChem took too long to answer.");
+}
+
 TEST_CASE("exported SVG and PNG reopen as the editable drawing (#100)") {
     App app;
     Document doc = *chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O");
