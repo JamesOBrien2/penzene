@@ -575,7 +575,14 @@ struct FlyoutFrame : QObject {
     }
 };
 
-MainWindow::MainWindow() : undo_(new QUndoStack(this)), canvas_(new Canvas(undo_, this)) {
+// A page's undo history. Its oldest steps go once there are this many, so a long session can't fill the memory.
+static QUndoStack* newHistory(QObject* parent) {
+    auto* undo = new QUndoStack(parent);
+    undo->setUndoLimit(1000);
+    return undo;
+}
+
+MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, this)) {
 #ifdef Q_OS_MACOS
     // Registers itself with Qt, once. Qt deletes its converters when QApplication goes, so this
     // one must be on the heap: a static was freed there, aborting on quit.
@@ -1150,7 +1157,7 @@ void MainWindow::setPages(const std::vector<Sheet>& sheets) {
     for (size_t i = 1; i < old.size(); ++i) delete old[i].undo;
     first->clear();
     for (const Sheet& s : sheets) {
-        QUndoStack* undo = pages_.empty() ? first : new QUndoStack(this);
+        QUndoStack* undo = pages_.empty() ? first : newHistory(this);
         undoGroup_->addStack(undo);
         pages_.push_back({s.name, s.doc, undo});
     }
@@ -1210,7 +1217,7 @@ void MainWindow::addPage() {
     while (taken(tr("Page %1").arg(n))) ++n;
     Document blank;
     applyDrawingStyle(blank, QSettings().value("defaultStyle").toString());
-    auto* undo = new QUndoStack(this);
+    auto* undo = newHistory(this);
     undoGroup_->addStack(undo);
     pages_.push_back({tr("Page %1").arg(n), blank, undo});
     {

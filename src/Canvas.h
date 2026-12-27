@@ -9,14 +9,63 @@
 #include <QPicture>
 #include <QPolygonF>
 #include <QSet>
+#include <algorithm>
 #include <optional>
 #include <functional>
+#include <memory>
 #include <vector>
 
 class QPainter;
 class QMenu;
 class QPlainTextEdit;
 class QUndoStack;
+
+// A drawing as the undo history holds it. Its long lists are cut into blocks, and a block with the same contents as
+// `like`'s is shared with it, so a step takes about the memory of what it changed.
+class KeptDocument {
+public:
+    KeptDocument() = default;
+    KeptDocument(Document doc, const KeptDocument& like)
+        : atoms_(cut(doc.atoms, like.atoms_)), bonds_(cut(doc.bonds, like.bonds_)), arrows_(cut(doc.arrows, like.arrows_)),
+          texts_(cut(doc.texts, like.texts_)), rest_(std::move(doc)) {}
+    Document document() const {
+        Document doc = rest_;
+        join(atoms_, doc.atoms), join(bonds_, doc.bonds), join(arrows_, doc.arrows), join(texts_, doc.texts);
+        return doc;
+    }
+    // How many blocks it holds that `other` doesn't, for tests.
+    int blocksNotIn(const KeptDocument& other) const {
+        auto own = [](const auto& mine, const auto& theirs) {
+            return int(std::count_if(mine.begin(), mine.end(), [&](const auto& block) {
+                return std::find(theirs.begin(), theirs.end(), block) == theirs.end();
+            }));
+        };
+        return own(atoms_, other.atoms_) + own(bonds_, other.bonds_) + own(arrows_, other.arrows_) + own(texts_, other.texts_);
+    }
+
+private:
+    template <class T> using Blocks = std::vector<std::shared_ptr<const std::vector<T>>>;
+    template <class T> static Blocks<T> cut(std::vector<T>& list, const Blocks<T>& like) {
+        constexpr size_t size = 32;
+        Blocks<T> out;
+        for (size_t at = 0; at < list.size(); at += size) {
+            const auto from = list.begin() + at, to = list.begin() + std::min(at + size, list.size());
+            const size_t k = out.size();
+            out.push_back(k < like.size() && std::equal(from, to, like[k]->begin(), like[k]->end())
+                              ? like[k] : std::make_shared<const std::vector<T>>(from, to));
+        }
+        std::vector<T>().swap(list);
+        return out;
+    }
+    template <class T> static void join(const Blocks<T>& blocks, std::vector<T>& list) {
+        for (const auto& block : blocks) list.insert(list.end(), block->begin(), block->end());
+    }
+    Blocks<Atom> atoms_;
+    Blocks<Bond> bonds_;
+    Blocks<Arrow> arrows_;
+    Blocks<Text> texts_;
+    Document rest_;  // without those lists
+};
 
 class Canvas : public QGraphicsView {
     Q_OBJECT
@@ -78,6 +127,7 @@ public:
     int hotspotBond() const { return hoverBond_; }
     void setHotspot(int atom, int bond = -1);
     const std::vector<QPainterPath>& selectionShape();  // the outlines the selection is tinted in
+    const KeptDocument& lastKept() const { return kept_; }  // the last undo step's drawing, for tests
     quint64 revision() const { return revision_; }  // counts document changes, for accessibility
     QPointF viewCenter() const;
     void zoomBy(double factor);
@@ -202,6 +252,7 @@ private:
     int announcedAtom_ = -1;
     bool keyHotspot_ = false;  // G or > is picking: the arrow keys move the hotspot, not the selection
     edit::Hotspot arrowMark_;      // where > started a curved arrow
+    KeptDocument kept_;  // after the last step pushed, for the next to share with
     Document shown_;  // as last drawn: the revision counts real changes
     void announceHotspot();
 

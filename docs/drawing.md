@@ -209,7 +209,8 @@ are saved in `.penz` and in ChemDraw files.
 
 - A drawing can have several pages, as tabs along the bottom of the window. **+** adds one; drag
   a tab to reorder it, double-click to rename it, and right-click (or the **Page** menu) to rename or delete it.
-  Ctrl+PgDown and Ctrl+PgUp step through them. Each page has its own undo history.
+  Ctrl+PgDown and Ctrl+PgUp step through them. Each page has its own undo history
+  of up to 1,000 steps.
 - **Page → Move Selection To** moves the selection to another page. Copy and paste work between pages
   too.
 - Pages are saved together in a `.penz` file. Other formats (MOL, ChemDraw) hold one page, so save

@@ -2567,6 +2567,58 @@ TEST_CASE("the window title names the build (#165)") {
     CHECK(QString(penzeneBuild).startsWith(PENZENE_VERSION));
 }
 
+TEST_CASE("an undo step keeps only what it changed, and the history has a limit (#785)") {
+    Document doc;
+    for (int i = 0; i < 40; ++i) doc.append(*chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O"), {100.0 * i, 0});
+    doc.texts.push_back({{0, 60}, "heat"});
+    doc.fills.push_back({{0, 1, 2}, Qt::red});
+    const KeptDocument first(doc, {});
+    CHECK(first.document() == doc);
+    CHECK(first.blocksNotIn({}) > 30);
+    Document next = doc;
+    next.atoms[200].charge = 1;
+    const KeptDocument second(next, first);
+    CHECK(second.document() == next);
+    CHECK(second.blocksNotIn(first) == 1);
+    CHECK(KeptDocument(doc, first).blocksNotIn(first) == 0);
+    next.atoms.resize(70), next.bonds.resize(3), next.texts.clear();  // shorter, and ending inside a block
+    CHECK(KeptDocument(next, second).document() == next);
+    CHECK(KeptDocument(doc, KeptDocument(next, second)).document() == doc);
+    CHECK(KeptDocument({}, first).document() == Document{});
+
+    Fixture f;
+    std::vector<Document> states{f.doc()};
+    auto step = [&](Document d) { f.canvas.commit(d, "step"), states.push_back(f.doc()); };
+    step(doc);
+    for (int i : {3, 300, 60}) {
+        Document d = f.doc();
+        d.atoms[i].z = 7;
+        const KeptDocument last = f.canvas.lastKept();
+        step(d);
+        CHECK(f.canvas.lastKept().blocksNotIn(last) == 1);
+    }
+    Document d = f.doc();
+    d.removeAtoms({0, 1, 2, 3, 4, 5});
+    step(d);
+    f.undo.undo(), f.undo.undo();
+    states.resize(states.size() - 2);
+    d = f.doc();
+    d.atoms[10].charge = -1;
+    step(d);  // after an undo, on what came before
+    for (int k = int(states.size()) - 1; k >= 0; --k) {
+        CHECK(f.doc() == states[k]);
+        f.undo.undo();
+    }
+    for (const Document& state : states) {
+        CHECK(f.doc() == state);
+        f.undo.redo();
+    }
+
+    App app;
+    MainWindow w;
+    for (const QUndoStack* undo : w.findChildren<QUndoStack*>()) CHECK(undo->undoLimit() > 0);
+}
+
 TEST_CASE("a PubChem lookup holds user input until it returns (#171)") {
     App app;
     QTcpServer server;  // accepts, stays silent, then hangs up
