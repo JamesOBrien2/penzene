@@ -596,6 +596,21 @@ string CDXObject::XMLObjectName() const
 	return os.str();
 }
 
+// Modified for Penzene: a damaged or hostile file can nest objects deeper than the stack allows.
+namespace {
+struct NestingGuard
+{
+	static int& depth() { thread_local int d = 0; return d; }
+	NestingGuard()
+	{
+		if (depth() >= 256)
+			throw std::runtime_error("CDX objects nested too deeply");
+		++depth();
+	}
+	~NestingGuard() { --depth(); }
+};
+}
+
 // CDXObject::ReadFrom
 //
 // Read the next object from a CDXDataSource.  This figures out what kind of object is
@@ -603,6 +618,7 @@ string CDXObject::XMLObjectName() const
 
 void CDXObject::ReadFrom(CDXDataSource &src, CDXObjectFactory &factory)
 {
+	NestingGuard guard;
 	CDXTag tag;
 	while ((tag = src.GetTag()) != kCDXProp_EndObject)
 	{
@@ -632,6 +648,7 @@ void CDXObject::ReadFrom(CDXDataSource &src, CDXObjectFactory &factory)
 
 void CDXObject::SkipFrom(CDXDataSource &src)
 {
+	NestingGuard guard;
 	src.GetObjectID();
 
 	CDXTag tag;

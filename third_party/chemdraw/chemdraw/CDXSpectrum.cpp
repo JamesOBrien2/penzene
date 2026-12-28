@@ -189,7 +189,7 @@ void CDXSpectrum::StoreAttribute(CDXDataSource &src_arg, CDXTag attribTag_arg, s
 			m_dataPoints[i] = SwapBytes(f64);
 		}
 		
-		if (m_yScale == 0)
+		if (m_yScale == 0 && !m_dataPoints.empty())  // Modified for Penzene: there may be no points
 		{
 			// For writing XML, we scale the output data to a 10000:1 dynamic range.  This is plenty for imaging purposes (though
 			// not good enough for spectral storage for later use as spectral data.)

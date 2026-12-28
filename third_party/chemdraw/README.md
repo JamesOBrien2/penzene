@@ -13,4 +13,8 @@ Changes for Penzene:
 - `UTF8Iterator.h`: fixed (its length and position were wrong, garbling text on writing).
 - `CDXUnicode.cpp` includes CoreFoundation on macOS; `XMLParser.cpp` calls the replacement
   expatpp's constructor. Both are marked "Modified for Penzene".
+- Damaged or unusual files no longer crash it or come out unreadable (each marked "Modified for Penzene"):
+  `CoreChemistryAPI.h` (`DeleteAndNull` nulls the pointer), `CDXIO.cpp` (3-byte integers), `CDXIO.h` (strings
+  of 64 KB and more), `CDXObject.cpp` (a nesting limit), `CDXSpectrum.cpp` (no data points), `CDXFontTable.cpp`
+  (font names are escaped) and `CDXDocument.cpp` (a freed font table stayed listed).
 - `cs_auto_buffer.h`: an include guard, so the library can be built several files at a time.

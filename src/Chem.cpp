@@ -35,6 +35,7 @@
 #include <GraphMol/QueryAtom.h>
 #include <GraphMol/QueryOps.h>
 #include <GraphMol/Substruct/SubstructMatch.h>
+#include <RDGeneral/LocaleSwitcher.h>
 
 #include <QDateTime>
 #include <QFile>
@@ -1582,6 +1583,7 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
     DrawnBonds<decltype(at)> drawn;  // over all fragments
     std::vector<std::unique_ptr<RWMol>> mols;
     try {
+        const RDKit::Utils::LocaleSwitcher decimalPoints;  // RDKit's copy of the library needs it too (see ChemDrawIO.cpp)
         const RDKit::v2::CDXMLParser::CDXMLParserParams raw(false, false, RDKit::v2::CDXMLParser::CDXMLFormat::CDXML);
         auto rawMols = RDKit::v2::CDXMLParser::MolsFromCDXML(chemistry.toStdString(), raw);
         for (const auto& m : rawMols)
@@ -1653,9 +1655,10 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
         for (const auto& [p, ends, haptic] : inks.attachments)  // RDKit reads the point as a carbon
             if (const int i = atomAt(p); i >= 0) {
                 doc.atoms[i].z = 0, doc.atoms[i].haptic = haptic;
+                auto& on = doc.atoms[i].attachments;
                 for (QPointF e : ends)
-                    if (const int j = atomAt(e); j >= 0 && j != i) doc.atoms[i].attachments.push_back(j);
-                if (haptic && doc.atoms[i].attachments.size() < 2) doc.atoms[i].haptic = false, doc.atoms[i].attachments.clear();
+                    if (const int j = atomAt(e); j >= 0 && j != i && std::find(on.begin(), on.end(), j) == on.end()) on.push_back(j);
+                if (haptic && on.size() < 2) doc.atoms[i].haptic = false, doc.atoms[i].attachments.clear();
             }
         for (QPointF lp : lonePairs) {  // onto the nearest atom
             int best = -1;

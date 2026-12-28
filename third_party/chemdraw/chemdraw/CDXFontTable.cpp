@@ -295,8 +295,10 @@ std::ostream & operator<<(std::ostream &os, const CDXFontTableEntry &f)
 	os << GetTextEOL() << "<" << kCDXML_fontElement
 		<< " " << kCDXML_id << "=\"" << f.m_internalFontNum << "\""
 		<< " " << kCDXML_charset << "=\"" << sXMLCharSet.lookup(f.m_type) << "\""
-        << " " << kCDXML_name << "=\"" << StringToUnicode("", f.m_family) << "\""
-		<< "/>";
+        << " " << kCDXML_name << "=\"";
+	XMLDataSink sink(os);
+	XMLPut(sink, StringToUnicode("", f.m_family));	// Modified for Penzene: escapes & < and "
+	os << "\"/>";
 
     return os;
 }

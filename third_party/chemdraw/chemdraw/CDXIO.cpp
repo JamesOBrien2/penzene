@@ -356,6 +356,13 @@ UINT32 CDXDataSource::GetUINT(size_t size_arg)
 	case 2:
 		returnValue = GetUINT16();
 		break;
+	case 3:	// Modified for Penzene: this size recursed for ever
+	{
+		unsigned char p[3];
+		GetBytes(p, 3);
+		returnValue = m_bigEndian ? (p[0] << 16) | (p[1] << 8) | p[2] : (p[2] << 16) | (p[1] << 8) | p[0];
+		break;
+	}
 	case 4:
 		returnValue = GetUINT32();
 		break;
