@@ -1458,6 +1458,13 @@ bool MainWindow::saveAs() {
                                                        "ChemDraw, molecules only (*.cdx)"),
                                                 &filter);
     if (path.isEmpty()) return false;
+    if (QFileInfo(path).suffix().isEmpty()) {  // not every file dialog adds the format's extension, nor asks about that file
+        const auto ext = QRegularExpression(R"(\*(\.\w+)\))").match(filter).captured(1);
+        path += ext.isEmpty() ? ".penz" : ext;
+        if (QFileInfo::exists(path) &&
+            QMessageBox::question(this, tr("Save As"), tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes)
+            return false;
+    }
     penz1_ = filter == penz1;  // Save keeps writing what Save As chose
     return saveTo(path, filter == v3000);
 }

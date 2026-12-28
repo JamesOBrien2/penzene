@@ -213,6 +213,10 @@ set_tests_properties(render-grid-check PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=of
 # ... and a record it can't read is reported, with a failing exit (#363).
 add_test(NAME render-grid-broken COMMAND penzene --render ${CMAKE_SOURCE_DIR}/tests/data/broken.smi ${CMAKE_BINARY_DIR}/broken.svg)
 set_tests_properties(render-grid-broken PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen WILL_FAIL ON)
+# A .penz file's other pages aren't drawn: said, not passed over in silence.
+add_test(NAME render-pages COMMAND penzene --render ${CMAKE_SOURCE_DIR}/tests/data/penz/v2.0.0.penz ${CMAKE_BINARY_DIR}/pages.svg)
+set_tests_properties(render-pages PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                     PASS_REGULAR_EXPRESSION "read only the first page of .*v2\\.0\\.0\\.penz")
 # A misspelt drawing style or format is an error naming the choices, not a silent default.
 add_test(NAME render-bad-style COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --drawing-style RCS)
 set_tests_properties(render-bad-style PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
