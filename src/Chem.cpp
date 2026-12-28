@@ -1993,13 +1993,19 @@ std::optional<Document> fromRdf(const std::string& text) {
     return layoutReaction(steps);
 }
 
-std::optional<Document> readFile(const QString& path, QStringList* unreadable) {
+std::optional<Document> readFile(const QString& path, QStringList* leftOut) {
     const QString ext = QFileInfo(path).suffix().toLower();
-    if (ext == "sdf" || ext == "smi" || ext == "inchi") return grid(readRecords(path), unreadable);
+    if (ext == "sdf" || ext == "smi" || ext == "inchi") return grid(readRecords(path), leftOut);
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return std::nullopt;
     const QByteArray data = f.readAll();
-    if (ext == "penz") return Document::fromJson(data);
+    if (ext == "penz") {
+        const auto sheets = sheetsFromJson(data);
+        if (sheets.empty()) return std::nullopt;
+        if (leftOut)
+            for (size_t i = 1; i < sheets.size(); ++i) *leftOut << sheets[i].name;
+        return sheets[0].doc;
+    }
     if (ext == "rxn") return fromRxn(data.toStdString());
     if (ext == "rdf") return fromRdf(data.toStdString());
     if (ext == "png" || ext == "svg" || ext == "pdf") return Document::fromEmbedded(data);

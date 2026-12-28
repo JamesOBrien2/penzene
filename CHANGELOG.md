@@ -7,6 +7,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 ## Unreleased
 
 - Pointing, dragging and zooming with many atoms selected no longer lags: the selection's tint is kept until the drawing or the selection changes, and is built much faster when it does. An arrow or text over a selected ring no longer leaves holes in the tint.
+- Save As adds the chosen format's extension where the file dialog doesn't, instead of writing a MOL file without the drawing's text and arrows and calling it saved.
+- Python's `read` and the command line say when a .penz file has more pages than the first, which is all they read; saving over the file from Python loses the others.
+- A template that can't be written, on a full disk say, leaves the old one of that name in place and says so.
 - Moving the pointer, dragging out a bond and selecting by rectangle or lasso stay quick on large drawings: the canvas keeps the drawn page and grid instead of redrawing them at every move.
 - The NMR panel stays quick with a large experimental spectrum on high-resolution displays: moving the pointer or editing no longer redraws every sample.
 - Rotating a selected molecule in 3D no longer slows down with the other molecules on the page, and works when one of them has an impossible valence.

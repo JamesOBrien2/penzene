@@ -37,7 +37,11 @@ std::vector<Record> records(const QString& in, bool peptide) {
     if (!info.exists()) return {{"structure", peptide ? chem::fromSequence(in) : chem::fromSmiles(in.toStdString())}};
     const QString ext = info.suffix().toLower();
     if (ext == "smi" || ext == "sdf" || ext == "inchi") return chem::readRecords(in);
-    return {{info.completeBaseName(), chem::readFile(in)}};
+    QStringList pages;
+    std::vector<Record> one{{info.completeBaseName(), chem::readFile(in, &pages)}};
+    if (!pages.isEmpty())
+        std::fprintf(stderr, "penzene: read only the first page of %s, not %s\n", qPrintable(in), qPrintable(pages.join(", ")));
+    return one;
 }
 
 // penzene --render IN [IN...] (OUT | --out DIR) [--format svg|png|pdf] [--drawing-style NAME] [--clean]

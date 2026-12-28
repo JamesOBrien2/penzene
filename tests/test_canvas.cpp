@@ -67,6 +67,7 @@
 #include <qpa/qwindowsysteminterface.h>
 #include <csignal>
 #ifndef Q_OS_WIN
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 #include <QMenu>
@@ -84,6 +85,7 @@
 #include <QScreen>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
@@ -6649,4 +6651,69 @@ TEST_CASE("predicted shifts show on the canvas in its ink, and go when turned of
     const QImage off = shot(false), on = shot(true);
     CHECK(on != off);
     CHECK(shot(false) == off);
+}
+
+#ifndef Q_OS_WIN
+TEST_CASE("a template that can't be written leaves the old one and says so") {
+    App app;
+    const Document old = *chem::fromSmiles("CCO");
+    REQUIRE(saveUserTemplate("Mine", old));
+    // As on a full disk: no file may grow past a few bytes.
+    rlimit before{};
+    REQUIRE(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    auto* handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit full = before;
+    full.rlim_cur = 16;
+    setrlimit(RLIMIT_FSIZE, &full);
+    const bool saved = saveUserTemplate("Mine", *chem::fromSmiles("CCN"));
+    setrlimit(RLIMIT_FSIZE, &before);
+    std::signal(SIGXFSZ, handler);
+    CHECK_FALSE(saved);
+    const auto mine = userTemplates();
+    REQUIRE(mine.size() == 1);
+    CHECK(mine[0].second == old);
+    removeUserTemplate("Mine");
+}
+#endif
+
+TEST_CASE("Save As adds the chosen format's extension, and asks before replacing that file") {
+    App app;
+    QTemporaryDir dir;
+    MainWindow w;
+    auto* canvas = w.findChild<Canvas*>();
+    Document d = *chem::fromSmiles("CCO");
+    d.texts.push_back({{0, 60}, "kept"});
+    canvas->commit(d, "Draw");
+    const QString filter = GENERATE("Penzene document (*.penz)", "MDL Molfile (*.mol)");
+    const QString path = dir.filePath("foo") + (filter.contains("penz") ? ".penz" : ".mol");
+    const bool there = GENERATE(false, true), replace = GENERATE(false, true);
+    if (there) REQUIRE(writeWhole(path, "already here"));
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);  // a native dialog can't be answered from here
+    bool asked = false;
+    QTimer::singleShot(0, &w, [&] {
+        auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        REQUIRE(dialog);
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                asked = true;
+                box->button(replace ? QMessageBox::Yes : QMessageBox::No)->click();
+            }
+        });
+        dialog->selectNameFilter(filter);
+        dialog->selectFile(dir.filePath("foo"));
+        static_cast<QDialog*>(dialog)->accept();
+    });
+    for (auto* a : w.findChildren<QAction*>())
+        if (a->text() == "Save &As…") a->trigger();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
+    CHECK_FALSE(QFile::exists(dir.filePath("foo")));
+    CHECK(asked == there);
+    const bool saved = !there || replace;
+    CHECK(w.isClean() == saved);
+    QFile file(path);
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const QByteArray data = file.readAll();
+    if (!saved) CHECK(data == "already here");
+    else if (filter.contains("penz")) CHECK(Document::fromJson(data) == canvas->document());
+    else CHECK(data.contains("V2000"));
 }

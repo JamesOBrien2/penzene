@@ -291,6 +291,15 @@ with warnings.catch_warnings(record=True) as caught:  # a partial library warns,
     partial = pz.read(os.path.join(os.environ["PENZENE_TEST_DATA"], "broken.smi"))
 assert partial.formula == "C2H6O"
 assert any(issubclass(w.category, UserWarning) and "broken" in str(w.message) for w in caught), caught
+two = os.path.join(out, "two.penz")
+page = json.loads(pz.from_smiles("CCO").to_json())
+with open(two, "w") as f:
+    json.dump({"format": "penzene", "version": 2, "pages": [{**page, "name": "P1"}, {**page, "name": "P2"}]}, f)
+with warnings.catch_warnings(record=True) as caught:  # only the first page is read: said, as saving over the file drops the rest
+    warnings.simplefilter("always")
+    first = pz.read(two)
+assert first.formula == "C2H6O"
+assert any(issubclass(w.category, UserWarning) and "P2" in str(w.message) and "P1" not in str(w.message) for w in caught), caught
 try:
     pz.Document().style = "nope"
 except ValueError as e:

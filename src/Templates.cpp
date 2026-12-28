@@ -1,6 +1,7 @@
 #include "Templates.h"
 #include "Chem.h"
 #include "Edit.h"
+#include "Render.h"
 
 #include <QtMath>
 
@@ -258,8 +259,7 @@ bool saveUserTemplate(const QString& name, const Document& doc) {
     QString safe = name.trimmed();
     safe.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-");
     if (safe.isEmpty() || doc.empty() || !QDir().mkpath(userDir())) return false;
-    QFile f(userDir() + "/" + safe + ".penz");
-    return f.open(QIODevice::WriteOnly) && f.write(doc.toJson()) > 0;
+    return writeWhole(userDir() + "/" + safe + ".penz", doc.toJson());
 }
 
 bool removeUserTemplate(const QString& name) { return QFile::remove(userDir() + "/" + name + ".penz"); }
