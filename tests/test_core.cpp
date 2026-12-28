@@ -31,6 +31,47 @@
 #include <new>
 #include <numeric>
 
+// The drawing on a white image, at `scale` pixels to the point, with the page's `centre` in its middle.
+static QImage imageOf(const Document& d, double scale = 20, QPointF centre = {}, QSize size = {800, 800},
+                      const RenderStyle& style = {Qt::black, Qt::black, 0.6}) {
+    QImage img(size, QImage::Format_ARGB32);
+    img.fill(Qt::white);
+    QPainter p(&img);
+    p.translate(size.width() / 2, size.height() / 2);
+    p.scale(scale, scale);
+    p.translate(-centre);
+    paintDocument(p, d, style);
+    return img;
+}
+
+// The box of the ink in `a` that isn't in `b`.
+static QRect inkOnlyIn(const QImage& a, const QImage& b) {
+    QRect box;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (qGray(a.pixel(x, y)) < 128 && qGray(b.pixel(x, y)) >= 128) box |= QRect(x, y, 1, 1);
+    return box;
+}
+
+// The straight lines of its SVG, in the order drawn.
+static QList<QLineF> svgLines(const Document& d) {
+    static const QRegularExpression polyline("<polyline[^>]*points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
+    QList<QLineF> out;
+    for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(d))); it.hasNext();) {
+        const auto m = it.next();
+        out << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
+    }
+    return out;
+}
+
+static void checkApart(const std::vector<QRectF>& labels) {
+    for (size_t i = 0; i < labels.size(); ++i)
+        for (size_t j = i + 1; j < labels.size(); ++j) {
+            INFO(i << " " << j);
+            CHECK_FALSE(labels[i].intersects(labels[j]));
+        }
+}
+
 TEST_CASE("JCAMP decodes numeric and compressed samples with checked difference checkpoints (#553)") {
     const QByteArray header = "##TITLE=synthetic\n##JCAMP-DX=5.01\n##DATA TYPE=NMR SPECTRUM\n"
         "##.OBSERVE NUCLEUS=^1H\n##XUNITS=PPM\n##FIRSTX=4\n##LASTX=0\n##NPOINTS=5\n"
@@ -1330,10 +1371,7 @@ TEST_CASE("an RD file opens as one scheme (#387)") {
     const std::vector<chem::Reaction> steps{{{mol("CCO")}, {}, {mol("CC=O")}}, {{mol("CC=O")}, {}, {mol("CC(=O)O")}}};
     QTemporaryDir dir;
     const QString path = dir.filePath("scheme.rdf");
-    QFile f(path);
-    REQUIRE(f.open(QIODevice::WriteOnly));
-    f.write(QByteArray::fromStdString(chem::toRdf(steps)));
-    f.close();
+    REQUIRE(writeWhole(path, QByteArray::fromStdString(chem::toRdf(steps))));
     auto doc = chem::readFile(path);
     REQUIRE(doc);
     CHECK(doc->arrows.size() == 2);
@@ -1394,42 +1432,23 @@ TEST_CASE("a scheme wrapped onto two rows keeps the link between them (#388)") {
 }
 
 TEST_CASE("double dashed bonds keep their order through ChemDraw round trips (#668)") {
-    Document single;
-    single.atoms = {{{0, 0}}, {{kBondLength, 0}}};
-    single.bonds = {{0, 1, 1, BondStereo::DoubleDashed}};
-    CHECK(chem::toSmiles(single) == "CC");
-    auto json = Document::fromJson(single.toJson());
-    REQUIRE(json);
-    CHECK(json->bonds[0].stereo == BondStereo::DoubleDashed);
-    CHECK(json->bonds[0].order == 1);
-    auto back = chem::fromChemDraw(chem::toCdxml(single));
-    REQUIRE(back);
-    REQUIRE(back->bonds.size() == 1);
-    CHECK(back->bonds[0].stereo == BondStereo::DoubleDashed);
-    CHECK(back->bonds[0].order == 1);
-    CHECK(chem::toSmiles(*back) == "CC");
-    CHECK(renderSvg(single).contains("stroke-dasharray"));
-
-    Document doubleBond;
-    doubleBond.atoms = {{{0, 0}}, {{kBondLength, 0}}};
-    doubleBond.bonds = {{0, 1, 2, BondStereo::DoubleDashed}};
-    CHECK(chem::toSmiles(doubleBond) == "C=C");
-    CHECK(renderSvg(doubleBond).contains("stroke-dasharray"));
-    back = chem::fromChemDraw(chem::toCdxml(doubleBond));
-    REQUIRE(back);
-    REQUIRE(back->bonds.size() == 1);
-    CHECK(back->bonds[0].stereo == BondStereo::DoubleDashed);
-    CHECK(back->bonds[0].order == 2);
-    CHECK(chem::toSmiles(*back) == "C=C");
-
-    Document dashed = doubleBond;
-    dashed.bonds[0].stereo = BondStereo::Dashed;  // the existing dashed double is not the new style
-    back = chem::fromChemDraw(chem::toCdxml(dashed));
-    REQUIRE(back);
-    REQUIRE(back->bonds.size() == 1);
-    CHECK(back->bonds[0].stereo == BondStereo::Dashed);
-    CHECK(back->bonds[0].order == 2);
-    CHECK(chem::toSmiles(*back) == "C=C");
+    // The last is the existing dashed double, which is not the new style.
+    for (auto [order, stereo, smiles] : {std::tuple{1, BondStereo::DoubleDashed, "CC"}, {2, BondStereo::DoubleDashed, "C=C"},
+                                         {2, BondStereo::Dashed, "C=C"}}) {
+        INFO(order << " " << int(stereo));
+        Document doc;
+        doc.atoms = {{{0, 0}}, {{kBondLength, 0}}};
+        doc.bonds = {{0, 1, order, stereo}};
+        CHECK(chem::toSmiles(doc) == smiles);
+        CHECK(renderSvg(doc).contains("stroke-dasharray"));
+        for (const auto& back : {Document::fromJson(doc.toJson()), chem::fromChemDraw(chem::toCdxml(doc))}) {
+            REQUIRE(back);
+            REQUIRE(back->bonds.size() == 1);
+            CHECK(back->bonds[0].stereo == stereo);
+            CHECK(back->bonds[0].order == order);
+            CHECK(chem::toSmiles(*back) == smiles);
+        }
+    }
 }
 
 TEST_CASE("a quadruple bond is saved, drawn and survives ChemDraw") {
@@ -1737,18 +1756,9 @@ TEST_CASE("labelled charges and radicals share the free upper corner (#721)") {
                     doc.atoms[0].radicals = radicals;
                     doc.bonds = {{0, 1}};
                     doc.circledCharges = circled;
-                    auto render = [](const Document& d) {
-                        QImage image(800, 800, QImage::Format_ARGB32);
-                        image.fill(Qt::white);
-                        QPainter painter(&image);
-                        painter.translate(400, 400);
-                        painter.scale(20, 20);
-                        paintDocument(painter, d, {Qt::black, Qt::black, 0.6});
-                        return image;
-                    };
-                    const QImage with = render(doc);
+                    const QImage with = imageOf(doc);
                     doc.atoms[0].charge = doc.atoms[0].radicals = 0;
-                    const QImage without = render(doc);
+                    const QImage without = imageOf(doc);
                     QRect marks;
                     std::vector<QPoint> ink;
                     for (int y = 0; y < with.height(); ++y)
@@ -1780,16 +1790,7 @@ TEST_CASE("a lone labelled radical sits at the label's upper right (#666)") {
     radical.atoms.push_back(atom);
     Document plain = radical;
     plain.atoms[0].radicals = 0;
-    auto render = [](const Document& doc) {
-        QImage image(800, 800, QImage::Format_ARGB32);
-        image.fill(Qt::white);
-        QPainter painter(&image);
-        painter.translate(400, 400);
-        painter.scale(20, 20);
-        paintDocument(painter, doc, {Qt::black, Qt::black, 0.6});
-        return image;
-    };
-    const QImage with = render(radical), without = render(plain);
+    const QImage with = imageOf(radical), without = imageOf(plain);
     QPointF sum;
     int n = 0;
     for (int y = 0; y < with.height(); ++y)
@@ -1951,14 +1952,7 @@ TEST_CASE("arrow heads: even on a tight curve, and a half head has no sliver (#2
         Document d;
         d.arrows.push_back(a);
         const double k = 20;
-        QImage img(800, 800, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(400, 400);
-        p.scale(k, k);
-        p.translate(-a.to);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        p.end();
+        const QImage img = imageOf(d, k, a.to);
         const QPainterPath path = arrowPath(a);
         const QPointF back = path.pointAtPercent(path.percentAtLength(path.length() - 4.8));
         const QPointF dir = (a.to - back) / QLineF(back, a.to).length(), n(-dir.y(), dir.x());
@@ -1986,25 +1980,11 @@ TEST_CASE("a charge sits clear of the bonds around its atom (#494)") {
         REQUIRE(doc);
         const auto at = std::find_if(doc->atoms.begin(), doc->atoms.end(), [](const Atom& a) { return a.charge > 0; });
         REQUIRE(at != doc->atoms.end());
-        const double k = 20;
-        auto render = [&](const Document& d) {
-            QImage img(800, 800, QImage::Format_ARGB32);
-            img.fill(Qt::white);
-            QPainter p(&img);
-            p.translate(400, 400);
-            p.scale(k, k);
-            p.translate(-at->pos);
-            paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-            return img;
-        };
-        const QImage with = render(*doc);
+        const QImage with = imageOf(*doc, 20, at->pos);
         Document bare = *doc;
         bare.atoms[at - doc->atoms.begin()].charge = 0;
-        const QImage without = render(bare);
-        QRect glyph;
-        for (int y = 0; y < 800; ++y)
-            for (int x = 0; x < 800; ++x)
-                if (qGray(with.pixel(x, y)) < 128 && qGray(without.pixel(x, y)) >= 128) glyph |= QRect(x, y, 1, 1);
+        const QImage without = imageOf(bare, 20, at->pos);
+        const QRect glyph = inkOnlyIn(with, without);
         REQUIRE(glyph.isValid());
         int clash = 0;
         const QRect near = glyph.adjusted(-8, -8, 8, 8) & with.rect();
@@ -2020,19 +2000,9 @@ TEST_CASE("a shown carbon's charge keeps off its bond (#656)") {
     auto doc = Document::fromJson(R"({"format":"penzene","version":1,"atoms":[
         {"x":0,"y":0,"z":6,"label":"C","charge":-1},{"x":14.4,"y":0,"z":7}],"bonds":[{"a":0,"b":1,"order":3}]})");
     REQUIRE(doc);
-    const double k = 20;
-    auto render = [&](const Document& d) {
-        QImage img(800, 800, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(400, 400);
-        p.scale(k, k);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
     Document bare = *doc;
     bare.atoms[0].charge = 0, bare.atoms[0].hydrogens = 0;  // the same C, without its charge or an H
-    const QImage with = render(*doc), without = render(bare);
+    const QImage with = imageOf(*doc), without = imageOf(bare);
     QPointF sum;
     int n = 0;
     for (int y = 0; y < 800; ++y)
@@ -2060,13 +2030,7 @@ TEST_CASE("bonds leave a margin around wide element symbols in every drawing sty
                 const QRectF box = symbol.boundingRect();
                 const double edge = toward.x() > 0 ? box.right() : toward.x() < 0 ? -box.left() :
                                     toward.y() > 0 ? box.bottom() : -box.top();
-                QImage img(800, 800, QImage::Format_ARGB32);
-                img.fill(Qt::white);
-                QPainter p(&img);
-                p.translate(400, 400);
-                p.scale(20, 20);
-                paintDocument(p, d, {Qt::black, Qt::black});
-                p.end();
+                const QImage img = imageOf(d, 20, {}, {800, 800}, {Qt::black, Qt::black});
                 double first = kBondLength;
                 int pixels = 0;
                 for (int y = 0; y < img.height(); ++y)
@@ -2084,20 +2048,11 @@ TEST_CASE("bonds leave a margin around wide element symbols in every drawing sty
 }
 
 TEST_CASE("a bond between two labels closer than their clearances isn't drawn over them (#496)") {
-    auto render = [](const Document& d) {
-        QImage img(400, 400, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(200, 200);
-        p.scale(20, 20);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
     Document d;
     d.atoms = {{{-1.5, 0}, 10}, {{1.5, 0}, 10}};  // neon: no H either way
-    const QImage alone = render(d);
+    const QImage alone = imageOf(d);
     d.bonds.push_back({0, 1});
-    CHECK(render(d) == alone);
+    CHECK(imageOf(d) == alone);
 }
 
 TEST_CASE("an aldehyde's or chain-end alkene's double bond sits toward its one neighbour; a ketone's is centred (#542)") {
@@ -2161,13 +2116,8 @@ TEST_CASE("double bonds in a ring drawn in perspective keep a proportionate inne
             ring.addAtom({p.x() + shear * p.y(), flat * p.y()});
         }
         for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
-        static const QRegularExpression polyline("points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
         // Drawn at the exported scale: compare lengths and directions with the outline's own lines.
-        QList<QLineF> lines;
-        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(ring))); it.hasNext();) {
-            const auto m = it.next();
-            lines << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
-        }
+        const QList<QLineF> lines = svgLines(ring);
         REQUIRE(lines.size() == 9);
         double spacing = 0;
         for (int i = 0, k = 0; i < 6; ++i, ++k) {
@@ -2192,12 +2142,8 @@ TEST_CASE("an inner line in a tilted ring stops clear of a bold front edge (#765
         }
         for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
         ring.bonds[1].stereo = BondStereo::Bold;
-        static const QRegularExpression polyline("points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
-        QList<QLineF> lines;  // the bold edge is a polygon, so: bond 0, its inner line, bond 2, its inner line, …
-        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(ring))); it.hasNext();) {
-            const auto m = it.next();
-            lines << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
-        }
+        // The bold edge is a polygon, so: bond 0, its inner line, bond 2, its inner line, …
+        const QList<QLineF> lines = svgLines(ring);
         REQUIRE(lines.size() == 8);
         const DrawingStyle st = documentStyle(ring);
         const double scale = lines[0].length() / QLineF(ring.atoms[0].pos, ring.atoms[1].pos).length();
@@ -2244,16 +2190,6 @@ TEST_CASE("two wedges that meet at their wide ends share a mitred corner") {
 TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or into a double bond (#509)") {
     const QPointF b(14.4, 0);
     const double k = 20;
-    auto render = [&](const Document& d) {
-        QImage img(800, 800, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(400, 400);
-        p.scale(k, k);
-        p.translate(-b);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
     auto inked = [&](const QImage& img, QPointF at) { return qGray(img.pixel(((at - b) * k + QPointF(400, 400)).toPoint())) < 128; };
     // The wedge ends at b, whose one other bond turns back 60° (a cyclopropane) or 120° (a chain or
     // six-membered ring): no ink across that bond's line, either way along it, on both of the wedge's sides.
@@ -2263,7 +2199,7 @@ TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or i
         Document d;
         d.atoms = {{QPointF(0, 0)}, {b}, {b + u * 14.4}};
         d.bonds = {{0, 1, 1, BondStereo::Wedge}, {1, 2}};
-        const QImage img = render(d);
+        const QImage img = imageOf(d, k, b);
         const QPointF out(u.y(), -u.x());  // across the b–c bond, away from the wedge's narrow end
         REQUIRE(QPointF::dotProduct(out, QPointF(0, 0) - b) < 0);
         int ink = 0;
@@ -2276,7 +2212,7 @@ TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or i
     Document d;
     d.atoms = {{QPointF(0, 0)}, {b}, {b + u * 14.4, 8}, {b + QPointF(u.x(), -u.y()) * 14.4, 8}};
     d.bonds = {{0, 1, 1, BondStereo::Wedge}, {1, 2, 2}, {1, 3}};
-    const QImage img = render(d);
+    const QImage img = imageOf(d, k, b);
     int ink = 0;
     for (double t = 1; t < 4; t += 0.1) ink += inked(img, b + u * t);
     CHECK(ink == 0);
@@ -2284,27 +2220,15 @@ TEST_CASE("a wedge's wide end lies along the bonds beside it, not past them or i
 
 TEST_CASE("a charge on an atom with one bond sits above it, not across from the bond") {
     // Straight across from its only bond, a minus reads as another bond (−F–C).
-    auto render = [](const Document& d) {
-        QImage img(400, 400, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(200, 200);
-        p.scale(20, 20);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
     Document d;
     d.atoms = {{{0, 0}, 9, -1}, {{kBondLength, 0}}};
     d.bonds = {{0, 1}};
-    const QImage with = render(d);
+    const QImage with = imageOf(d);
     d.atoms[0].charge = 0;
-    const QImage without = render(d);
-    QRect glyph;
-    for (int y = 0; y < 400; ++y)
-        for (int x = 0; x < 400; ++x)
-            if (qGray(with.pixel(x, y)) < 128 && qGray(without.pixel(x, y)) >= 128) glyph |= QRect(x, y, 1, 1);
+    const QImage without = imageOf(d);
+    const QRect glyph = inkOnlyIn(with, without);
     REQUIRE(glyph.isValid());
-    CHECK(glyph.bottom() < 200);
+    CHECK(glyph.bottom() < 400);
 }
 
 TEST_CASE(".penz files from every release still open, and save back the same (#117)") {
@@ -2380,30 +2304,12 @@ TEST_CASE("brackets enclose their atoms' δ marks (#657)") {
         "bonds":[{"a":0,"b":1,"stereo":"partial"},{"a":1,"b":2,"order":3},{"a":0,"b":2,"stereo":"partial"}],
         "brackets":[{"atoms":[0,1,2]}]})");
     REQUIRE(doc);
-    const double k = 10;
-    auto render = [&](const Document& d) {
-        QImage img(600, 600, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(300, 300);
-        p.scale(k, k);
-        p.translate(-8, 0);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
-    // Ink only in `a`, not in `b`.
-    auto only = [](const QImage& a, const QImage& b) {
-        QRect r;
-        for (int y = 0; y < a.height(); ++y)
-            for (int x = 0; x < a.width(); ++x)
-                if (qGray(a.pixel(x, y)) < 128 && qGray(b.pixel(x, y)) >= 128) r |= QRect(x, y, 1, 1);
-        return r;
-    };
+    auto render = [](const Document& d) { return imageOf(d, 10, {8, 0}, {600, 600}); };
     Document unbracketed = *doc, unmarked = *doc;
     unbracketed.brackets.clear();
     for (Atom& a : unmarked.atoms) a.partial = 0;
     const QImage drawn = render(*doc);
-    const QRect brackets = only(drawn, render(unbracketed)), marks = only(render(unbracketed), render([&] {
+    const QRect brackets = inkOnlyIn(drawn, render(unbracketed)), marks = inkOnlyIn(render(unbracketed), render([&] {
         Document d = unmarked;
         d.brackets.clear();
         return d;
@@ -2425,25 +2331,12 @@ TEST_CASE("brackets keep normal padding outside atom labels (#734)") {
         doc.bonds.push_back({0, 1});
         doc.brackets.push_back({{0, 1}, square});
         std::vector<QRectF> labels;
-        auto render = [&](const Document& d, bool measure) {
-            QImage img(800, 500, QImage::Format_ARGB32);
-            img.fill(Qt::white);
-            QPainter p(&img);
-            p.translate(400, 250);
-            p.scale(10, 10);
-            RenderStyle style;
-            if (measure) style.labels = &labels;
-            paintDocument(p, d, style);
-            return img;
-        };
-        const QImage with = render(doc, true);
+        RenderStyle style, measuring;
+        measuring.labels = &labels;
+        const QImage with = imageOf(doc, 10, {}, {800, 500}, measuring);
         doc.brackets.clear();
-        const QImage without = render(doc, false);
-        QRect brackets;
-        for (int y = 0; y < with.height(); ++y)
-            for (int x = 0; x < with.width(); ++x)
-                if (qGray(with.pixel(x, y)) < 128 && qGray(without.pixel(x, y)) >= 128)
-                    brackets |= QRect(x, y, 1, 1);
+        const QImage without = imageOf(doc, 10, {}, {800, 500}, style);
+        const QRect brackets = inkOnlyIn(with, without);
         REQUIRE(brackets.isValid());
         REQUIRE(labels.size() == 2);
         REQUIRE_FALSE(labels[1].isEmpty());
@@ -2553,12 +2446,9 @@ TEST_CASE("a ChemDraw text of size 0 saves a .penz that opens again (#316)") {
 TEST_CASE("an SDF whose first record has no title keeps that record (#317)") {
     QTemporaryDir dir;
     const QString path = dir.filePath("untitled.sdf");
-    QFile f(path);
-    REQUIRE(f.open(QIODevice::WriteOnly));
     const std::string ethanol = chem::toMolBlock(*chem::fromSmiles("CCO"));
     REQUIRE(ethanol.front() == '\n');  // an empty name line
-    f.write(QByteArray::fromStdString(ethanol + "$$$$\n" + chem::toMolBlock(*chem::fromSmiles("N")) + "$$$$\n"));
-    f.close();
+    REQUIRE(writeWhole(path, QByteArray::fromStdString(ethanol + "$$$$\n" + chem::toMolBlock(*chem::fromSmiles("N")) + "$$$$\n")));
     const auto records = chem::readRecords(path);
     REQUIRE(records.size() == 2);
     REQUIRE(records[0].doc);
@@ -2570,10 +2460,7 @@ TEST_CASE("an SDF whose first record has no title keeps that record (#317)") {
 TEST_CASE("a .smi header row is not read as a structure (#329)") {
     QTemporaryDir dir;
     const QString path = dir.filePath("lib.smi");
-    QFile f(path);
-    REQUIRE(f.open(QIODevice::WriteOnly));
-    f.write("SMILES Name\nCCO ethanol\nN ammonia\n");
-    f.close();
+    REQUIRE(writeWhole(path, "SMILES Name\nCCO ethanol\nN ammonia\n"));
     const auto records = chem::readRecords(path);
     REQUIRE(records.size() == 2);
     CHECK(records[0].name == "ethanol");
@@ -2595,10 +2482,7 @@ TEST_CASE("SDF export writes one record per molecule (#330)") {
     REQUIRE(doc);
     QTemporaryDir dir;
     const QString path = dir.filePath("two.sdf");
-    QFile f(path);
-    REQUIRE(f.open(QIODevice::WriteOnly));
-    f.write(QByteArray::fromStdString(chem::toSdf(*doc)));
-    f.close();
+    REQUIRE(writeWhole(path, QByteArray::fromStdString(chem::toSdf(*doc))));
     const auto records = chem::readRecords(path);
     REQUIRE(records.size() == 2);
     std::set<std::string> smiles;
@@ -3670,15 +3554,6 @@ TEST_CASE("an eta bond leaves the bonds it is drawn to whole (#758)") {
 }
 
 TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)") {
-    static const QRegularExpression polyline("<polyline[^>]*points=\"([-0-9.e]+),([-0-9.e]+) ([-0-9.e]+),([-0-9.e]+) \"");
-    auto lines = [](const Document& d) {
-        QList<QLineF> out;
-        for (auto it = polyline.globalMatch(QString::fromUtf8(renderSvg(d))); it.hasNext();) {
-            const auto m = it.next();
-            out << QLineF(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(), m.captured(4).toDouble());
-        }
-        return out;
-    };
     auto curves = [](const Document& d) { return renderSvg(d).count("<path"); };
     // A chain bent one way, C=C-C or C=C-C=C and so on, with a metal in its open side.
     auto chain = [](int n) {
@@ -3698,12 +3573,12 @@ TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)")
         std::iota(all.begin(), all.end(), 0);
         const Document bound = held(free, all);
         INFO(n);
-        CHECK(lines(bound).size() == n);  // single bonds, and the metal's
+        CHECK(svgLines(bound).size() == n);  // single bonds, and the metal's
         CHECK(curves(bound) == curves(free) + 1);
         CHECK(bound.bonds[0].order == 2);  // only the drawing changes
     }
     const Document diene = held(chain(4), {0, 1, 2, 3});  // one pattern of double bonds: as it was
-    CHECK(lines(diene).size() == 6);
+    CHECK(svgLines(diene).size() == 6);
     CHECK(curves(diene) == curves(chain(4)));
     Document partial = chain(3);
     partial.bonds[0].stereo = BondStereo::Partial;  // a style of the user's own
@@ -3714,7 +3589,7 @@ TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)")
     for (int i = 0; i < 6; ++i) ring.bonds.push_back({i, (i + 1) % 6, i % 2 ? 1 : 2});
     ring.addAtom({0, 30}, 24);
     for (const auto& atoms : {std::vector{0, 1, 2, 3, 4, 5}, {0, 1, 2}}) {
-        CHECK(lines(held(ring, atoms)).size() == 7);
+        CHECK(svgLines(held(ring, atoms)).size() == 7);
         CHECK(curves(held(ring, atoms)) == curves(ring) + 1);
     }
 
@@ -3807,18 +3682,6 @@ TEST_CASE("metal complexes keep their ligands' hydrogens through every format (#
         auto doc = chem::fromSmiles(cols[0].toStdString());
         REQUIRE(doc);
         ++read;
-        CHECK(chem::properties(*doc)->formula == cols[2]);
-        const auto info = chem::atomInfo(*doc);
-        QStringList donors;
-        for (int i = 0; i < int(doc->atoms.size()); ++i) {
-            CHECK_FALSE(info[i].valenceError);
-            const int z = doc->atoms[i].z;
-            const auto nbs = doc->neighbors(i);
-            if ((z == 7 || z == 8 || z == 15) && std::any_of(nbs.begin(), nbs.end(), [&](int n) { return chem::isMetal(doc->atoms[n].z); }))
-                donors << QString("%1=%2").arg(QString::fromStdString(chem::symbol(z))).arg(info[i].hydrogens);
-        }
-        donors.sort();
-        CHECK(donors.join(',') == (cols.size() > 3 ? cols[3] : QString()));
         // Coordination to a metal is drawn as a plain line, and comes back the same from every format.
         for (const Bond& b : doc->bonds) CHECK(b.stereo != BondStereo::Dative);
         auto verify = [&](const Document& d) {
@@ -3834,8 +3697,9 @@ TEST_CASE("metal complexes keep their ligands' hydrogens through every format (#
                     hs << QString("%1=%2").arg(QString::fromStdString(chem::symbol(z))).arg(atoms[i].hydrogens);
             }
             hs.sort();
-            CHECK(hs == donors);
+            CHECK(hs.join(',') == (cols.size() > 3 ? cols[3] : QString()));
         };
+        verify(*doc);
         auto again = chem::fromSmiles(chem::toSmiles(*doc));
         REQUIRE(again);
         verify(*again);
@@ -4073,9 +3937,7 @@ TEST_CASE("metal coordination sites and Clean keep the drawing's topology (#618)
         CHECK(hashes == 1);
         d->style = "RSC";
         d->labelRatio = 1.5;
-        const auto labels = drawnLabels(chem::clean2D(*d));
-        for (size_t i = 0; i < labels.size(); ++i)
-            for (size_t j = i + 1; j < labels.size(); ++j) CHECK_FALSE(labels[i].intersects(labels[j]));
+        checkApart(drawnLabels(chem::clean2D(*d)));
     }
 }
 
@@ -4088,14 +3950,7 @@ TEST_CASE("metal corpus labels keep clear of one another (#618)") {
         INFO(cols[1].toStdString());
         auto doc = chem::fromSmiles(cols[0].toStdString());
         REQUIRE(doc);
-        for (const Document& d : {*doc, chem::clean2D(*doc)}) {
-            auto boxes = drawnLabels(d);
-            for (size_t i = 0; i < boxes.size(); ++i)
-                for (size_t j = i + 1; j < boxes.size(); ++j) {
-                    INFO(i << " " << j);
-                    CHECK_FALSE(boxes[i].intersects(boxes[j]));
-                }
-        }
+        for (const Document& d : {*doc, chem::clean2D(*doc)}) checkApart(drawnLabels(d));
     }
 }
 
@@ -4139,9 +3994,7 @@ TEST_CASE("bulky metal ligands and coordination lines keep clear (#618)") {
     auto crowded = chem::fromSmiles(f.readLine().split('\t')[0].toStdString());
     REQUIRE(crowded);
     crowded->labelRatio = 1.4;  // also cover fonts wider than the local platform's
-    const auto labels = drawnLabels(chem::clean2D(*crowded));
-    for (size_t i = 0; i < labels.size(); ++i)
-        for (size_t j = i + 1; j < labels.size(); ++j) CHECK_FALSE(labels[i].intersects(labels[j]));
+    checkApart(drawnLabels(chem::clean2D(*crowded)));
 }
 
 TEST_CASE("metal2d README examples and the polynuclear fallback (#618)") {
@@ -4174,14 +4027,7 @@ TEST_CASE("metal2d README examples and the polynuclear fallback (#618)") {
                 CHECK(len(QPointF(p.x * scale, -p.y * scale) - doc->atoms[i].pos) < 1e-5);
             }
         } else {
-            for (const Document& d : {*doc, chem::clean2D(*doc)}) {
-                const auto boxes = drawnLabels(d);
-                for (size_t i = 0; i < boxes.size(); ++i)
-                    for (size_t j = i + 1; j < boxes.size(); ++j) {
-                        INFO(i << " " << j);
-                        CHECK_FALSE(boxes[i].intersects(boxes[j]));
-                    }
-            }
+            for (const Document& d : {*doc, chem::clean2D(*doc)}) checkApart(drawnLabels(d));
         }
     }
 }
@@ -4481,23 +4327,11 @@ TEST_CASE("a bracket's superscript is saved and drawn at its top right (#658)") 
     CHECK(doc->brackets[0].superscript == "‡");
     CHECK(*Document::fromJson(doc->toJson()) == *doc);
     const double k = 10;
-    auto render = [&](const Document& d) {
-        QImage img(600, 600, QImage::Format_ARGB32);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.translate(300, 300);
-        p.scale(k, k);
-        p.translate(-7.2, 0);
-        paintDocument(p, d, {Qt::black, Qt::black, 0.6});
-        return img;
-    };
+    auto render = [&](const Document& d) { return imageOf(d, k, {7.2, 0}, {600, 600}); };
     Document plain = *doc;
     plain.brackets[0].superscript.clear();
     const QImage with = render(*doc), without = render(plain);
-    QRect sup;
-    for (int y = 0; y < 600; ++y)
-        for (int x = 0; x < 600; ++x)
-            if (qGray(with.pixel(x, y)) < 128 && qGray(without.pixel(x, y)) >= 128) sup |= QRect(x, y, 1, 1);
+    const QRect sup = inkOnlyIn(with, without);
     REQUIRE(sup.isValid());
     CHECK(sup.left() > 300 + 0.55 * kBondLength * k);  // right of the closing bracket
     CHECK(sup.bottom() < 300);                          // in the upper half, where the subscript isn't
