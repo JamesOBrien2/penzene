@@ -6638,6 +6638,149 @@ TEST_CASE("the canvas keeps its drawn background for a hover and never shows a s
     CHECK(view.drawn == before + 1);
 }
 
+TEST_CASE("pasting selects what the paste left on the page, never an index that isn't there") {
+    Fixture f;
+    Document d;
+    d.addAtom({0, 0}), d.addAtom({kBondLength, 0});
+    d.bonds = {{0, 1}};
+    d.atoms[1].label = "X", d.atoms[1].standsFor = "N, O";
+    f.canvas.commit(d, "Draw");
+    REQUIRE(f.doc().texts.size() == 1);
+    REQUIRE(f.doc().texts[0].legend);
+    f.canvas.setSelection({}, {}, {0});
+    const Document legend = f.canvas.selectedSubset();
+    f.canvas.setSelection({});
+    const Document molecule = f.doc();
+
+    f.canvas.setDocumentSilently(Document{});
+    f.canvas.insert(legend, "Paste");  // a legend without its molecule goes again at once
+    CHECK(f.canvas.selectedTexts().isEmpty());
+    f.canvas.grab();
+
+    Document note;
+    note.texts.push_back({{0, 80}, "note"});
+    f.canvas.setDocumentSilently(note);
+    f.canvas.insert(legend, "Paste");
+    CHECK(f.canvas.selectedTexts().isEmpty());  // not the note, which Delete would then remove
+
+    Document captioned = molecule;
+    captioned.texts = {{{0, 80}, "caption"}};
+    f.canvas.setDocumentSilently(Document{});
+    f.canvas.insert(captioned, "Paste");
+    REQUIRE(f.canvas.selectedTexts().size() == 1);
+    CHECK(f.doc().texts[*f.canvas.selectedTexts().begin()].text == "caption");
+}
+
+TEST_CASE("Undo in the middle of a mouse gesture ends the gesture") {
+    Fixture f;
+    Document d;
+    d.addAtom({0, 0}), d.addAtom({kBondLength, 0});
+    d.bonds = {{0, 1}};
+    using Tool = Canvas::Tool;
+    for (Tool tool : {Tool::Bond, Tool::Chain, Tool::Ring, Tool::Select, Tool::Rotate3D, Tool::Atom, Tool::ChargePlus, Tool::Erase})
+        for (bool moved : {false, true}) {
+            INFO(int(tool) << (moved ? " moved" : " still"));
+            f.canvas.setDocumentSilently(Document{});
+            f.undo.clear();
+            f.canvas.commit(d, "Draw");
+            f.canvas.setTool(tool);
+            f.canvas.setElement(7);
+            if (tool == Tool::Select) f.canvas.selectAll();
+            auto move = [&](QPointF to) {
+                QMouseEvent e(QEvent::MouseMove, f.at(to), f.canvas.viewport()->mapToGlobal(f.at(to)), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(f.canvas.viewport(), &e);
+            };
+            QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at({kBondLength, 0}));
+            if (moved) move({kBondLength, 30});
+            f.undo.undo();
+            REQUIRE(f.doc().empty());
+            if (moved) move({kBondLength, 50});
+            f.canvas.grab();
+            QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, f.at({kBondLength, moved ? 50.0 : 0.0}));
+            CHECK(f.doc().empty());
+            CHECK(f.undo.canRedo());
+        }
+    f.canvas.setTool(Tool::Bond);
+    f.click({0, 0});
+    CHECK(f.doc().bonds.size() == 1);  // the next gesture works as ever
+}
+
+TEST_CASE("a command keeps the text being typed") {
+    App app;
+    MainWindow w;
+    w.show();
+    auto* canvas = w.findChild<Canvas*>();
+    Document d = *chem::fromSmiles("CC(N)O");
+    d.atoms[0].pos += QPointF(9, 5);  // something for Clean to do
+    d.texts.push_back({{0, 90}, "old"});
+    canvas->setDocumentSilently(d);
+    const int existing = GENERATE(-1, 0);
+    const char* command = GENERATE("&Clean Structure", "Flip &Horizontal");
+    canvas->editText(existing, {0, 60});
+    auto* box = canvas->findChild<QPlainTextEdit*>("textEditor");
+    REQUIRE(box);
+    QTest::keyClicks(box, "typed");
+    for (auto* a : w.findChildren<QAction*>())
+        if (a->text() == command) a->trigger();
+    CHECK_FALSE(canvas->document().atoms == d.atoms);
+    REQUIRE(canvas->document().texts.size() == (existing < 0 ? 2 : 1));
+    CHECK(canvas->document().texts.back().text == "typed");
+}
+
+TEST_CASE("deleting a text whose editor is open deletes it, but keeps anything newly typed") {
+    Fixture f;
+    Document d;
+    d.texts.push_back({{0, 0}, "old"});
+    f.canvas.setDocumentSilently(d);
+    const bool typed = GENERATE(false, true);
+    f.canvas.editText(0);
+    auto* box = f.canvas.findChild<QPlainTextEdit*>("textEditor");
+    REQUIRE(box);
+    if (typed) QTest::keyClicks(box, "new");
+    f.canvas.setSelection({}, {}, {0});
+    f.canvas.deleteSelection();
+    REQUIRE(f.doc().texts.size() == (typed ? 1 : 0));
+    if (typed) CHECK(f.doc().texts[0].text == "new");
+}
+
+TEST_CASE("Delete on an eta-bonded atom moves the hotspot to its neighbour, wherever that is now") {
+    Fixture f;
+    Document d;
+    d.atoms = {{{0, 0}}, {{20, 0}}, {{-60, 0}, 8}, {{10, 40}, 78}, {{10, 0}, 0}, {{-30, 0}, 7}};
+    d.atoms[4].attachments = {0, 1}, d.atoms[4].haptic = true;
+    d.bonds = {{0, 1, 2}, {3, 4}, {0, 5}, {5, 2}};
+    f.canvas.setDocumentSilently(d);
+    f.canvas.setHotspot(0);
+    int hotspot = -1;
+    QObject::connect(&f.canvas, &Canvas::hotspotAtomChanged, [&](int atom) { hotspot = atom; });
+    QTest::keyClick(&f.canvas, Qt::Key_Delete);
+    REQUIRE(hotspot >= 0);
+    REQUIRE(hotspot < int(f.doc().atoms.size()));
+    CHECK(f.doc().atoms[hotspot].z == 7);
+    f.canvas.grab();
+}
+
+TEST_CASE("Check Structure follows the drawing as it is edited") {
+    App app;
+    MainWindow w;
+    auto* canvas = w.findChild<Canvas*>();
+    canvas->setDocumentSilently(*chem::fromSmiles("CCCCCCC(C)O"));
+    QWidget* dialog = w.checkStructure();
+    auto* list = dialog->findChild<QListWidget*>();
+    REQUIRE(list->count() == 1);
+    list->setCurrentRow(0);
+    CHECK(canvas->selection() == QSet<int>{6});
+    canvas->commit(*chem::fromSmiles("CCC(C)O"), "Edit");
+    REQUIRE(list->count() == 1);
+    list->setCurrentRow(0);
+    CHECK(canvas->selection() == QSet<int>{2});
+    w.findChild<QToolButton*>("addPage")->click();  // an empty page: nothing to point at
+    REQUIRE(list->count() == 1);
+    list->setCurrentRow(0);
+    CHECK(canvas->selection().isEmpty());
+    dialog->close();
+}
+
 TEST_CASE("predicted shifts show on the canvas in its ink, and go when turned off (#786)") {
     QUndoStack undo;
     Canvas canvas(&undo);

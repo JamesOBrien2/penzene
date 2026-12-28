@@ -208,10 +208,11 @@ struct Document {
     std::vector<std::vector<int>> bondsAt() const;
     std::vector<std::vector<int>> joined() const;  // each atom's bonded atoms, and an attachment point's
     QPointF awayDirection(int atom) const;  // bisects the widest gap between its bonds
-    void removeBond(int bond);  // also drops endpoints left isolated
-    void removeAtom(int atom);  // also drops neighbours left isolated, as removeBond does
+    // These three return each old atom's new index, -1 if it went.
+    std::vector<int> removeBond(int bond);  // also drops endpoints left isolated
+    std::vector<int> removeAtom(int atom);  // also drops neighbours left isolated, as removeBond does
     // Also drops their bonds, and any η bond's centre left without its bond or with fewer than two atoms.
-    void removeAtoms(const std::vector<int>& atoms);
+    std::vector<int> removeAtoms(const std::vector<int>& atoms);
     void centreEtaPoints();  // back onto their atoms, wherever those have moved; one given a label becomes an atom
 };
 

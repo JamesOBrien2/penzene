@@ -212,6 +212,7 @@ private:
     void collectErase(QPointF from, QPointF to);
     void cancelTextEditor();
 
+    void commitAppended(const Document& next, const Document& part, const QString& text);  // and select the part
     Document doc_;
     bool fitOnShow_ = false;
     double styleScale_ = 1;  // the physical scale already applied to the view
@@ -259,6 +260,7 @@ private:
 
     // Drag state
     enum class Drag { None, Bond, Chain, Arrow, Ring, Move, Rotate, Rubber, Pan, Scale, Rotate3D, Reshape, Erase } drag_ = Drag::None;
+    bool pressed_ = false;  // a left press whose release is still to act; not once the document is replaced
     QSet<int> eraseAtoms_, eraseBonds_, eraseArrows_, eraseTexts_;
     bool eraseMoved_ = false;
     std::vector<int> moleculesOfSelection() const;  // whole molecules; all atoms if none selected

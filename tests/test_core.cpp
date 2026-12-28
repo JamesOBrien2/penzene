@@ -4475,6 +4475,14 @@ TEST_CASE("Nature applies its complete supported label conventions and keeps the
     CHECK(Document::fromJson(doc.toJson()) == doc);
 }
 
+TEST_CASE("removing atoms says where the others went") {
+    Document doc;
+    doc.atoms = {{{0, 0}}, {{20, 0}}, {{60, 0}, 8}, {{10, 40}, 78}, {{10, 0}, 0}, {{30, 0}, 7}};
+    doc.atoms[4].attachments = {0, 1}, doc.atoms[4].haptic = true;
+    doc.bonds = {{0, 1, 2}, {3, 4}, {0, 5}, {5, 2}};
+    CHECK(doc.removeAtoms({0, 1}) == std::vector<int>{-1, -1, 0, 1, -1, 2});  // the η point goes too
+}
+
 TEST_CASE("a bracket's superscript is saved and drawn at its top right (#658)") {
     auto doc = Document::fromJson(R"({"format":"penzene","version":1,"atoms":[{"x":0,"y":0,"z":7},{"x":14.4,"y":0,"z":6}],
         "bonds":[{"a":0,"b":1,"order":3}],"brackets":[{"atoms":[0,1],"label":"n","superscript":"‡"}]})");
