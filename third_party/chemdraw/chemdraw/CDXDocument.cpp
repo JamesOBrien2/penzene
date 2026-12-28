@@ -122,6 +122,7 @@ CDXDocument::CDXDocument( CDXObjectID id_arg )
 
 CDXDocument::~CDXDocument()
 {
+	CDXPopFontTable(&m_fontTable);	// Modified for Penzene: still listed if writing the XML threw
 }
 
 CDXObject*	CDXDocument::Clone() const

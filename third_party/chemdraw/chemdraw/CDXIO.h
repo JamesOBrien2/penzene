@@ -721,13 +721,17 @@ public:
 		  Put(datum.family); Put(datum.face); Put(datum.size); Put(datum.color); }
 	virtual void PutAttributeCDXString ( CDXTag tag, const CDXString &datum )
 		{ PutTag( tag );
-		  Put( UINT16( datum.CDXDataSize() ) );
+		  if (datum.CDXDataSize() < 0xFFFF)	// Modified for Penzene: long strings, as for the arrays below
+			  Put( UINT16( datum.CDXDataSize() ) );
+		  else
+		  {
+			  Put( UINT16(0xFFFF) );
+			  Put( UINT32( datum.CDXDataSize() ) );
+		  }
 		  datum.PutTo(*this); 
 	}
 	void PutAttributeString ( CDXTag tag, const std::string &datum )
-		{ PutTag( tag );
-		  Put( UINT16( datum.size() ) );
-		  Put((INT8 *)datum.data(), datum.size()); }
+		{ PutAttribute( tag, (const INT8 *)datum.data(), datum.size() ); }	// Modified for Penzene: long strings
 	void PutAttribute ( CDXTag tag, const INT8 *data, size_t n )
 		{ PutTag(tag); 
 		  if (sizeof(*data) * n < 0xFFFF) 

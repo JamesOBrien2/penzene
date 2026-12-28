@@ -44,8 +44,9 @@ enum Dimensions2or3 {
   kIn3D = 3
 };
 
+// Modified for Penzene: takes the pointer by reference, as otherwise it never became null.
 template<typename T>
-void DeleteAndNull(T* ptr) {
+void DeleteAndNull(T*& ptr) {
   delete ptr;
   ptr = nullptr;
 }

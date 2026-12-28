@@ -18,6 +18,7 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QPicture>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
 #include <private/qabstractfileengine_p.h>
@@ -26,6 +27,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <new>
@@ -4501,4 +4503,109 @@ TEST_CASE("a bracket's superscript is saved and drawn at its top right (#658)") 
     REQUIRE(sup.isValid());
     CHECK(sup.left() > 300 + 0.55 * kBondLength * k);  // right of the closing bracket
     CHECK(sup.bottom() < 300);                          // in the upper half, where the subscript isn't
+}
+
+
+
+namespace {
+QByteArray le(quint32 value, int bytes) {
+    QByteArray out;
+    for (int i = 0; i < bytes; ++i) out.append(char(value >> (8 * i)));
+    return out;
+}
+QByteArray cdxProperty(quint16 tag, const QByteArray& data) { return le(tag, 2) + le(quint32(data.size()), 2) + data; }
+QByteArray cdxObject(quint16 tag, const QByteArray& content) { return le(tag, 2) + le(9000, 4) + content + le(0, 2); }
+// A saved ethanol with more bytes at the start of its first object of a kind (0x8001 the page, 0x8005 a bond).
+QByteArray ethanolCdx(quint16 inside, const QByteArray& more) {
+    QByteArray cdx = chem::toCdx(*chem::fromSmiles("CCO"));
+    const qsizetype at = cdx.indexOf(le(inside, 2), 28);
+    REQUIRE(at > 0);
+    return cdx.insert(at + 6, more);
+}
+std::string smilesOf(const QByteArray& chemDraw) {
+    const auto doc = chem::fromChemDraw(chemDraw);
+    return doc ? chem::toSmiles(*doc) : "unreadable";
+}
+}  // namespace
+
+TEST_CASE("a CDX integer of an odd length is read, not recursed on for ever") {
+    for (int length : {3, 6, 7, 11}) {
+        INFO(length);
+        CHECK(smilesOf(ethanolCdx(0x8005, cdxProperty(0x0A01, QByteArray(length, '\0')))) == "CCO");
+    }
+}
+
+TEST_CASE("a CDX spectrum without data points is read") {
+    CHECK(smilesOf(ethanolCdx(0x8001, cdxObject(0x8010, cdxProperty(0x0A86, {})))) == "CCO");
+}
+
+TEST_CASE("a CDX text with line starts but no UTF-8 text is read") {
+    const QByteArray text = cdxProperty(0x0704, le(2, 2) + le(4, 2) + le(7, 2)) + cdxProperty(0x0700, le(0, 2) + "one\rtwo");
+    CHECK(smilesOf(ethanolCdx(0x8001, cdxObject(0x8006, text))) == "CCO");
+}
+
+TEST_CASE("CDX groups nested past any real drawing are refused, not a stack overflow") {
+    auto nested = [](int levels) {
+        QByteArray groups;
+        for (int i = 0; i < levels; ++i) groups += le(0x8002, 2) + le(9000 + i, 4);
+        return ethanolCdx(0x8001, groups + QByteArray(2 * levels, '\0'));
+    };
+    CHECK(smilesOf(nested(50)) == "CCO");
+    CHECK(smilesOf(nested(100000)) == "unreadable");
+}
+
+TEST_CASE("a CDX file refused halfway leaves nothing behind for the next one") {
+    // Unknown data type 99: refused while writing, once the fonts are in use. The second file has a text and
+    // no fonts of its own, so it looked them up in the first one's freed table (seen with a memory checker).
+    const QByteArray bad = ethanolCdx(0x8001, cdxObject(0x8031, cdxProperty(0x1601, le(99, 1))));
+    CHECK(chem::cdxToCdxml(bad).isEmpty());
+    const QByteArray style = le(1, 2) + le(0, 2) + le(3, 2) + le(0, 2) + le(200, 2) + le(3, 2);
+    const QByteArray page = cdxObject(0x8001, cdxObject(0x8006, cdxProperty(0x0700, style + "text")));
+    const QByteArray noFonts = QByteArray("VjCD0100") + le(0x01020304, 4) + QByteArray(10, '\0') + cdxObject(0x8000, cdxProperty(0x0003, le(0, 2) + "test") + page) + le(0, 2);
+    CHECK(chem::cdxToCdxml(noFonts).contains("text"));
+}
+
+TEST_CASE("a CDX file keeps a font name with markup characters, and a very long text") {
+    Document doc = *chem::fromSmiles("CCO");
+    doc.texts.push_back({{0, 60}, "caption"});
+    doc.texts.back().font = "R&D <\"Sans\">";
+    doc.texts.push_back({{0, 90}, QString(70000, 'x')});
+    const auto back = chem::fromChemDraw(chem::toCdx(doc));
+    REQUIRE(back);
+    REQUIRE(back->texts.size() == 2);
+    CHECK(back->texts[0].font == doc.texts[0].font);
+    CHECK(back->texts[1].text == doc.texts[1].text);
+}
+
+TEST_CASE("ChemDraw files keep their coordinates where the decimal separator is a comma") {
+    const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+    const Document doc = *chem::fromSmiles("C[C@H](N)C(=O)O");
+    const char* set = nullptr;
+    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "de-DE"})
+        if (!set) set = std::setlocale(LC_NUMERIC, name);
+    if (!set) {
+        WARN("no decimal-comma locale installed: not tested");
+        return;
+    }
+    const QByteArray cdx = chem::toCdx(doc);
+    const std::string cdxml = smilesOf(chem::toCdxml(doc)), read = smilesOf(cdx);
+    const bool kept = std::string(std::setlocale(LC_NUMERIC, nullptr)) == set;
+    std::setlocale(LC_NUMERIC, before.c_str());
+    CHECK(cdxml == chem::toSmiles(doc));
+    CHECK(read == chem::toSmiles(doc));
+    CHECK(smilesOf(cdx) == chem::toSmiles(doc));  // the file itself, read elsewhere
+    CHECK(kept);  // the program's own locale is left as it was
+}
+
+TEST_CASE("a ChemDraw attachment that lists one atom twice still saves a .penz that opens") {
+    Document doc;
+    doc.atoms = {{{0, 0}}, {{kBondLength, 0}}, {{kBondLength / 2, 30}, 46}, {{kBondLength / 2, 0}, 0}};
+    doc.atoms[3].attachments = {0, 1}, doc.atoms[3].haptic = true;
+    doc.bonds = {{0, 1, 2}, {2, 3}};
+    QString cdxml = QString::fromUtf8(chem::toCdxml(doc));
+    const QRegularExpression two("Attachments=\"(\\d+) \\d+\"");
+    REQUIRE(two.match(cdxml).hasMatch());
+    const auto back = chem::fromChemDraw(cdxml.replace(two, "Attachments=\"\\1 \\1\"").toUtf8());
+    REQUIRE(back);
+    CHECK(Document::fromJson(back->toJson()));
 }
