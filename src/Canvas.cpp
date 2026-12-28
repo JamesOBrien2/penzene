@@ -418,12 +418,25 @@ void Canvas::commit(const Document& next, const QString& text) {
     if (after == doc_) return;  // nothing changed: no undo step, and the file stays clean
     const KeptDocument before(doc_, kept_);
     kept_ = KeptDocument(after, before);
+    // Text still being typed isn't in next: kept aside from the replacement, it then follows as its own step.
+    auto* typing = std::exchange(textEditor_, nullptr);
+    const QString edited = typing && editingText_ >= 0 ? doc_.texts[editingText_].text : QString();
     undo_->push(new Snapshot(this, before, kept_, text));
+    if (!typing) return;
+    textEditor_ = typing;
+    if (editingText_ >= int(doc_.texts.size()) || (editingText_ >= 0 && doc_.texts[editingText_].text != edited)) {
+        if (typing->toPlainText() == edited) return cancelTextEditor();  // deleted, and nothing new was typed
+        editingText_ = -1;  // the text it edited went or was renumbered: what was typed becomes a new one
+    }
+    commitTextEditor();
 }
 
 void Canvas::setDocumentSilently(const Document& doc) {
     cancelTextEditor();  // the text it was over may be gone
-    if (drag_ == Drag::Erase && !(doc == doc_)) drag_ = Drag::None;  // changed indices cancel a pending erase
+    // What a held mouse button would change is gone or renumbered: its release does nothing.
+    pressed_ = false;
+    if (drag_ != Drag::Pan) drag_ = Drag::None;
+    preview_.clear(), pose_.reset();
     // Items added or removed (an erase, an undo) renumber the rest, so indices from
     // before would point at other atoms: drop them. Callers that know the new
     // numbering (insert, duplicate) set the selection afterwards.
@@ -553,8 +566,18 @@ void Canvas::deleteSelection() {
     commit(next, tr("Delete"));
 }
 
+// The part was added at the end, but commit() may drop or add texts (a variable atom's legend).
+void Canvas::commitAppended(const Document& next, const Document& part, const QString& text) {
+    const size_t atoms = doc_.atoms.size(), arrows = doc_.arrows.size(), texts = doc_.texts.size();
+    commit(next, text);
+    auto added = [](size_t from, size_t count, size_t size) { return range(int(from), int(std::min(from + count, size))); };
+    setSelection(added(atoms, part.atoms.size(), doc_.atoms.size()), added(arrows, part.arrows.size(), doc_.arrows.size()),
+                 added(texts, part.texts.size(), doc_.texts.size()));
+}
+
 void Canvas::insert(Document frag, const QString& text) {
     if (frag.empty()) return;
+    commitTextEditor();
     Document next = doc_;
     // Over an arrow: a selected one, or the one under the pointer, takes the paste.
     int arrow = selectedArrows_.size() == 1 ? *selectedArrows_.begin() : -1;
@@ -564,10 +587,7 @@ void Canvas::insert(Document frag, const QString& text) {
     }
     const QPointF centre = arrow >= 0 ? arrowPath(doc_.arrows[arrow]).pointAtPercent(0.5) : viewCenter();
     next.append(frag, centre - documentBounds(frag).center());
-    commit(next, text);
-    setSelection(range(int(doc_.atoms.size() - frag.atoms.size()), int(doc_.atoms.size())),
-                 range(int(doc_.arrows.size() - frag.arrows.size()), int(doc_.arrows.size())),
-                 range(int(doc_.texts.size() - frag.texts.size()), int(doc_.texts.size())));
+    commitAppended(next, frag, text);
 }
 
 QPointF Canvas::viewCenter() const { return mapToScene(viewport()->rect().center()); }
@@ -1042,6 +1062,7 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton) return;
+    pressed_ = true;
     keyHotspot_ = false, arrowMark_ = {};
     pressPos_ = curPos_ = pressRaw_ = mapToScene(e->pos());
     pressAtom_ = atomAt(pressPos_);
@@ -1248,7 +1269,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton) return;
-    if (tool_ == Tool::Erase && drag_ != Drag::Erase) return;  // a cancelled gesture cannot erase on release
+    if (!std::exchange(pressed_, false)) return;  // a cancelled gesture does nothing on release
+    if (tool_ == Tool::Erase && drag_ != Drag::Erase) return;
     const QPointF previous = curPos_;
     curPos_ = mapToScene(e->pos());
     shift_ = e->modifiers() & Qt::ShiftModifier;
@@ -1996,10 +2018,7 @@ void Canvas::duplicateSelection(QPointF dir) {
     }
     Document next = doc_;
     next.append(copy, dir * shift);
-    commit(next, tr("Duplicate"));
-    setSelection(range(int(doc_.atoms.size() - copy.atoms.size()), int(doc_.atoms.size())),
-                 range(int(doc_.arrows.size() - copy.arrows.size()), int(doc_.arrows.size())),
-                 range(int(doc_.texts.size() - copy.texts.size()), int(doc_.texts.size())));
+    commitAppended(next, copy, tr("Duplicate"));
 }
 
 Text Canvas::textFormat() const {
@@ -2316,8 +2335,7 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
         if (!selectedAtoms_.isEmpty() || !selectedArrows_.isEmpty() || !selectedTexts_.isEmpty())
             return deleteSelection();
         Document next = doc_;
-        int back = -1;  // the atom the cursor returns to, in the old numbering
-        std::vector<int> dropped;
+        std::vector<int> back, now;  // the atoms the cursor may return to, the best first, and every atom's new index
         if (hoverAtom_ >= 0) {
             Atom& a = next.atoms[hoverAtom_];
             // ChemDraw: removes a label first; a plain carbon (or a bare attachment point) is deleted.
@@ -2325,32 +2343,20 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
             if (!bare && (a.z != 6 || a.charge || !a.label.isEmpty() || a.isotope))
                 a.z = 6, a.charge = 0, a.label.clear(), a.isotope = 0, a.hydrogens = -1;
             else {
-                const auto nbs = next.neighbors(hoverAtom_);
-                dropped.push_back(hoverAtom_);
-                for (int n : nbs)
-                    if (next.neighbors(n).size() == 1) dropped.push_back(n);
-                for (int n : nbs)
-                    if (std::find(dropped.begin(), dropped.end(), n) == dropped.end()) { back = n; break; }
-                next.removeAtom(hoverAtom_);
+                back = next.neighbors(hoverAtom_);
+                now = next.removeAtom(hoverAtom_);
             }
         } else if (hoverBond_ >= 0) {
             const Bond b = next.bonds[hoverBond_];
-            const int na = int(next.neighbors(b.a).size()), nb = int(next.neighbors(b.b).size());
-            if (na == 1) dropped.push_back(b.a);
-            if (nb == 1) dropped.push_back(b.b);
-            if (na == 1 && nb > 1) back = b.b;
-            else if (nb == 1 && na > 1) back = b.a;
-            else if (na > 1 && nb > 1)
-                back = len(next.atoms[b.a].pos - curPos_) <= len(next.atoms[b.b].pos - curPos_) ? b.a : b.b;
-            next.removeBond(hoverBond_);
+            back = {b.a, b.b};
+            if (len(next.atoms[b.a].pos - curPos_) > len(next.atoms[b.b].pos - curPos_)) std::swap(back[0], back[1]);
+            now = next.removeBond(hoverBond_);
         } else {
             return;
         }
         commit(next, tr("Delete"));
-        if (back >= 0) {  // carry on at the previous atom without moving the mouse
-            const int shift = int(std::count_if(dropped.begin(), dropped.end(), [back](int d) { return d < back; }));
-            setHotspot(back - shift);
-        }
+        const auto left = std::find_if(back.begin(), back.end(), [&](int i) { return now[i] >= 0; });
+        if (left != back.end()) setHotspot(now[*left]);  // carry on at the previous atom without moving the mouse
         return;
     }
     if (e->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)) return QGraphicsView::keyPressEvent(e);

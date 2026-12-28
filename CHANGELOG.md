@@ -8,6 +8,10 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 - Pointing, dragging and zooming with many atoms selected no longer lags: the selection's tint is kept until the drawing or the selection changes, and is built much faster when it does. An arrow or text over a selected ring no longer leaves holes in the tint.
 - Moving the pointer, dragging out a bond and selecting by rectangle or lasso stay quick on large drawings: the canvas keeps the drawn page and grid instead of redrawing them at every move.
+- Text being typed is kept when a command such as Clean Structure or Flip changes the drawing.
+- Undo in the middle of a mouse drag ends the drag, instead of bringing back what was undone or crashing.
+- Fixed crashes on pasting a variable atom's legend on its own, and on Delete at an atom of an η bond.
+- Check Structure's list follows the drawing as it is edited, instead of pointing at atoms that have moved or gone.
 - The NMR panel stays quick with a large experimental spectrum on high-resolution displays: moving the pointer or editing no longer redraws every sample.
 - Rotating a selected molecule in 3D no longer slows down with the other molecules on the page, and works when one of them has an impossible valence.
 - Python loops that look atoms up through `doc.atoms[i]` or `doc.bonds[i]` run many times faster in large drawings. Atoms, bonds and lists a script keeps are now true snapshots: they no longer change, or turn into garbage, when the drawing is edited, so read `doc.atoms` again after an edit.

@@ -1617,14 +1617,19 @@ QWidget* MainWindow::checkStructure() {
     auto* layout = new QVBoxLayout(dialog);
     auto* list = new QListWidget;
     layout->addWidget(list);
-    const auto problems = chem::checkStructure(canvas_->document());
-    for (const auto& p : problems) {
-        auto* item = new QListWidgetItem(p.message, list);
-        QVariantList atoms;
-        for (int i : p.atoms) atoms << i;
-        item->setData(Qt::UserRole, atoms);
-    }
-    if (problems.empty()) list->addItem(tr("No problems found."));
+    auto check = [this, list] {
+        list->clear();
+        const auto problems = chem::checkStructure(canvas_->document());
+        for (const auto& p : problems) {
+            auto* item = new QListWidgetItem(p.message, list);
+            QVariantList atoms;
+            for (int i : p.atoms) atoms << i;
+            item->setData(Qt::UserRole, atoms);
+        }
+        if (problems.empty()) list->addItem(tr("No problems found."));
+    };
+    check();
+    connect(canvas_, &Canvas::documentChanged, list, check);  // an edit or another page: the old atoms' numbers no longer hold
     connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item) {
         if (!item) return;
         QSet<int> atoms;

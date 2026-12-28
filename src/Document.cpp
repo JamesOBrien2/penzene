@@ -430,7 +430,7 @@ std::vector<std::vector<int>> Document::joined() const {
     return out;
 }
 
-void Document::removeBond(int bond) {
+std::vector<int> Document::removeBond(int bond) {
     const int a = bonds[bond].a, b = bonds[bond].b;
     const bool dropA = neighbors(a).size() == 1;
     const bool dropB = neighbors(b).size() == 1;
@@ -438,17 +438,17 @@ void Document::removeBond(int bond) {
     std::vector<int> drop;
     if (dropA) drop.push_back(a);
     if (dropB) drop.push_back(b);
-    if (!drop.empty()) removeAtoms(drop);
+    return removeAtoms(drop);
 }
 
-void Document::removeAtom(int atom) {
+std::vector<int> Document::removeAtom(int atom) {
     std::vector<int> drop{atom};
     for (int n : neighbors(atom))
         if (neighbors(n).size() == 1) drop.push_back(n);
-    removeAtoms(drop);
+    return removeAtoms(drop);
 }
 
-void Document::removeAtoms(const std::vector<int>& drop) {
+std::vector<int> Document::removeAtoms(const std::vector<int>& drop) {
     std::vector<int> remap(atoms.size(), 0);
     for (int i : drop) remap[i] = -1;
     auto kept = [&](int i) { return remap[i] >= 0; };
@@ -502,6 +502,7 @@ void Document::removeAtoms(const std::vector<int>& drop) {
     for (auto& t : texts)
         if (t.anchor >= 0) t.anchor = remap[t.anchor];  // -1 if gone: the number stays, free
     centreEtaPoints();
+    return remap;
 }
 
 void Document::centreEtaPoints() {
