@@ -1052,6 +1052,73 @@ TEST_CASE("a ChemDraw-made file keeps its Boc nickname and OMe fragment labels (
     CHECK(chem::properties(*doc)->formula == "C12H16O3");
 }
 
+TEST_CASE("Remove Explicit Hydrogens keeps the ones an atom wouldn't imply") {
+    const auto formula = [](const Document& d) { return chem::properties(d)->formula; };
+    for (const char* smiles : {"[H][Pd]Cl", "[H][Pt]([H])(Cl)Cl", "[H][Al-]([H])([H])[H]", "[H][B-]([H])([H])[H]",
+                               "[H][Na]", "[H][Sn](C)(C)C", "[H]C([H])([H])[Pd][H]"}) {
+        INFO(smiles);
+        // Read with its hydrogens as drawn atoms, whichever ones fromSmiles leaves implied.
+        const Document drawn = chem::addHydrogens(*chem::fromSmiles(smiles));
+        const Document without = chem::removeHydrogens(drawn);
+        CHECK(formula(without) == formula(drawn));
+        CHECK(formula(chem::addHydrogens(without)) == formula(drawn));
+    }
+    Document hydride;  // H-Pd-Cl, drawn
+    hydride.addAtom({0, 0}, 46);
+    hydride.addAtom({-kBondLength, 0}, 1);
+    hydride.addAtom({kBondLength, 0}, 17);
+    hydride.bonds = {{0, 1}, {0, 2}};
+    CHECK(chem::removeHydrogens(hydride).atoms.size() == 3);
+}
+
+TEST_CASE("hydrogens typed on a ligand are counted once when drawn or taken off") {
+    const auto cisplatin = chem::fromSmiles("[NH3][Pt](Cl)(Cl)[NH3]");
+    REQUIRE(cisplatin);
+    const std::string formula = chem::properties(*cisplatin)->formula;
+    const Document withH = chem::addHydrogens(*cisplatin);
+    CHECK(withH.atoms.size() == 11);
+    CHECK(chem::properties(withH)->formula == formula);
+    const Document without = chem::removeHydrogens(withH);
+    CHECK(without.atoms.size() == 5);
+    CHECK(chem::properties(without)->formula == formula);
+}
+
+TEST_CASE("atoms with three or more unpaired electrons gain no hydrogens on import") {
+    for (const auto& [smiles, formula] : std::map<std::string, std::string>{
+             {"[N]", "N"}, {"[C]", "C"}, {"[CH]", "CH"}, {"C[C]", "C2H3"}, {"[CH2]", "CH2"}, {"[CH3]", "CH3"}}) {
+        INFO(smiles);
+        const auto doc = chem::fromSmiles(smiles);
+        REQUIRE(doc);
+        CHECK(chem::properties(*doc)->formula == formula);
+    }
+}
+
+TEST_CASE("a double bond beside a stereocentre's wedge keeps its E/Z") {
+    for (const char* smiles : {"C/C=C/[C@H]1CCO[C@@H]1C", "C/C=C\\[C@H]1CCO[C@@H]1C"}) {
+        const auto doc = chem::fromSmiles(smiles);
+        REQUIRE(doc);
+        CHECK(chem::toSmiles(*doc) == smiles);
+    }
+}
+
+TEST_CASE("substitute keeps the fragment's stereochemistry") {
+    const auto canonical = [](const std::string& s) { return chem::toSmiles(*chem::fromSmiles(s)); };
+    struct Case { const char *scaffold, *fragment, *product; };
+    for (const auto& c : {Case{"c1ccccc1[1*]", "*[C@H](C)O", "c1ccccc1[C@H](C)O"},
+                          Case{"c1ccccc1[1*]", "*[C@@H](C)O", "c1ccccc1[C@@H](C)O"},
+                          Case{"c1ccccc1[1*]", "*[C@](F)(Cl)Br", "c1ccccc1[C@](F)(Cl)Br"},
+                          Case{"c1ccccc1[1*]", "*/C=C/C", "c1ccccc1/C=C/C"},
+                          Case{"c1ccccc1[1*]", "*/C=C\\C", "c1ccccc1/C=C\\C"},
+                          Case{"C[C@H](O)[1*]", "*/C=C/C", "C[C@H](O)/C=C/C"},
+                          Case{"C[C@@H](O)[1*]", "*/C=C\\C", "C[C@@H](O)/C=C\\C"},
+                          Case{"C[C@H](O)[1*]", "*[C@@H](N)CC", "C[C@H](O)[C@@H](N)CC"}}) {
+        INFO(c.scaffold << " + " << c.fragment);
+        const std::string want = canonical(c.product);
+        CHECK(want.find_first_of("@/") != std::string::npos);
+        CHECK(chem::toSmiles(chem::substitute(*chem::fromSmiles(c.scaffold), {{1, c.fragment}})) == want);
+    }
+}
+
 TEST_CASE("explicit hydrogens and carbon/H display options (#97)") {
     auto eth = chem::fromSmiles("CCO");
     REQUIRE(eth);

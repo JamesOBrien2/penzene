@@ -6,6 +6,10 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Replacing an R site from Python keeps the fragment's stereochemistry: a stereocentre or E/Z double bond at its attachment point could come out inverted or undefined.
+- An E/Z double bond next to a stereocentre's wedge keeps its geometry in SMILES, instead of being written as undefined.
+- Remove Explicit Hydrogens keeps a metal's hydrides, which it deleted, and hydrogens typed on a ligand (NH₃ in cisplatin) are no longer counted twice once they are drawn.
+- SMILES with three or more unpaired electrons on an atom, such as [N] and [C], no longer gain hydrogens on opening.
 - ChemDraw files keep their coordinates and stereochemistry where the system's decimal separator is a comma (German, French): opening one lost its wedges, and a saved .cdx was flattened to a line.
 - .cdx files with a font name containing `&`, `<` or `"`, or a text of 64 KB or more, open again; damaged .cdx files are refused or read instead of crashing Penzene; and a CDXML η bond that lists an atom twice no longer saves a .penz that can't be reopened.
 - Pointing, dragging and zooming with many atoms selected no longer lags: the selection's tint is kept until the drawing or the selection changes, and is built much faster when it does. An arrow or text over a selected ring no longer leaves holes in the tint.
