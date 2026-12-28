@@ -66,6 +66,7 @@
 #include <QMimeData>
 #include <qpa/qwindowsysteminterface.h>
 #include <csignal>
+#include <functional>
 #ifndef Q_OS_WIN
 #include <sys/resource.h>
 #include <unistd.h>
@@ -147,6 +148,47 @@ struct AppFirst : Catch::EventListenerBase {
 };
 CATCH_REGISTER_LISTENER(AppFirst)
 
+// A mouse move, with the button held unless told otherwise. QTest::mouseMove can't hold one.
+static void moveMouse(QGraphicsView& view, QPoint to, Qt::KeyboardModifiers mods = {}, Qt::MouseButtons held = Qt::LeftButton) {
+    QMouseEvent move(QEvent::MouseMove, to, view.viewport()->mapToGlobal(to), Qt::NoButton, held, mods);
+    QApplication::sendEvent(view.viewport(), &move);
+}
+
+// A window's action by its text.
+static QAction* actionNamed(const QWidget& window, const QString& text) {
+    const auto actions = window.findChildren<QAction*>();
+    const auto it = std::find_if(actions.begin(), actions.end(), [&](const QAction* a) { return a->text() == text; });
+    INFO(text.toStdString());
+    REQUIRE(it != actions.end());
+    return *it;
+}
+
+// A tool flyout by its title, null if there is none.
+static QFrame* flyoutNamed(const QWidget& window, const QString& title) {
+    for (auto* f : window.findChildren<QFrame*>("toolFlyout"))
+        if (f->findChild<QLabel*>("flyoutTitle")->text() == title.toUpper()) return f;
+    return nullptr;
+}
+
+// Whether a point of the page, near its origin, has ink.
+static std::function<bool(QPointF)> inkOf(const Document& doc) {
+    QImage img(1200, 1200, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.translate(600, 600);
+    p.scale(40, 40);
+    paintDocument(p, doc);
+    p.end();
+    return [img](QPointF at) { return qAlpha(img.pixel((at * 40 + QPointF(600, 600)).toPoint())) > 128; };
+}
+
+// The same in the exported picture.
+static bool inkedInExport(const Document& doc, QPointF at) {
+    const QImage img = renderImage(doc, {300, Qt::white});
+    const QPoint px = ((at - outputBounds(doc).topLeft()) * exportScale(doc) * 300 / 72).toPoint();
+    return img.pixelColor(px).lightness() < 160;
+}
+
 struct Fixture : App {
     Fixture() {
         canvas.resize(800, 600);
@@ -156,16 +198,10 @@ struct Fixture : App {
     void click(QPointF scene) { QTest::mouseClick(canvas.viewport(), Qt::LeftButton, {}, at(scene)); }
     void drag(QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
         QTest::mousePress(canvas.viewport(), Qt::LeftButton, mods, at(from));
-        QMouseEvent move(QEvent::MouseMove, at(to), canvas.viewport()->mapToGlobal(at(to)), Qt::NoButton,
-                         Qt::LeftButton, mods);
-        QApplication::sendEvent(canvas.viewport(), &move);
+        moveMouse(canvas, at(to), mods);
         QTest::mouseRelease(canvas.viewport(), Qt::LeftButton, mods, at(to));
     }
-    void hover(QPointF scene) {
-        QMouseEvent move(QEvent::MouseMove, at(scene), canvas.viewport()->mapToGlobal(at(scene)), Qt::NoButton,
-                         Qt::NoButton, {});
-        QApplication::sendEvent(canvas.viewport(), &move);
-    }
+    void hover(QPointF scene) { moveMouse(canvas, at(scene), {}, Qt::NoButton); }
     void key(const QString& k) { QTest::keyClicks(canvas.viewport(), k); }
     const Document& doc() const { return canvas.document(); }
     int doubles() const {
@@ -355,9 +391,7 @@ TEST_CASE("drag erase sweeps skipped points, previews changes and makes one undo
     QApplication::processEvents();
     if (!preview.isEmpty()) REQUIRE(f.canvas.grab().save(preview + "/before.png"));
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at({-20, 0}));
-    QMouseEvent move(QEvent::MouseMove, f.at({150, 0}), f.canvas.viewport()->mapToGlobal(f.at({150, 0})),
-                     Qt::NoButton, Qt::LeftButton, {});
-    QApplication::sendEvent(f.canvas.viewport(), &move);
+    moveMouse(f.canvas, f.at({150, 0}));
     CHECK(f.doc() == d);
     CHECK(f.undo.count() == 0);
     QApplication::processEvents();
@@ -395,8 +429,7 @@ TEST_CASE("drag erase handles bond-only strokes, loopbacks and cancellation (#48
     CHECK(f.doc() == d);
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at({0, -15}));
     for (QPointF p : {QPointF{0, 15}, QPointF{0, -15}}) {
-        QMouseEvent move(QEvent::MouseMove, f.at(p), f.canvas.viewport()->mapToGlobal(f.at(p)), Qt::NoButton, Qt::LeftButton, {});
-        QApplication::sendEvent(f.canvas.viewport(), &move);
+        moveMouse(f.canvas, f.at(p));
     }
     QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, f.at({0, -15}));
     CHECK(f.doc().bonds.size() == 2);  // returning to the press position is still a drag
@@ -477,8 +510,7 @@ TEST_CASE("the selection's outlines are kept while only the pointer moves, and n
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from));
     for (double step : {12, 20}) {  // a live drag changes the drawing without a documentChanged
         const QPoint to = f.at(from + QPointF(step, step));
-        QMouseEvent move(QEvent::MouseMove, to, f.canvas.viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
-        QApplication::sendEvent(f.canvas.viewport(), &move);
+        moveMouse(f.canvas, to);
         CHECK(changed());
         CHECK(fresh());
     }
@@ -514,8 +546,7 @@ TEST_CASE("the selection's outlines are kept while only the pointer moves, and n
     const QPointF label = placed.texts[0].pos + QPointF(4, -2);
     const QPoint away = f.at(label + QPointF(30, 20));
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(label));
-    QMouseEvent move(QEvent::MouseMove, away, f.canvas.viewport()->mapToGlobal(away), Qt::NoButton, Qt::LeftButton, {});
-    QApplication::sendEvent(f.canvas.viewport(), &move);
+    moveMouse(f.canvas, away);
     CHECK(tinted(f.canvas) != before);
     QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
     REQUIRE(f.doc() == placed);
@@ -537,8 +568,7 @@ TEST_CASE("a TLC spot's Rf dragged away shows beside its spot again once let go 
     const QPointF label = f.doc().texts[0].pos + QPointF(4, -2);
     const QPoint away = f.at(label + QPointF(30, 20));
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(label));
-    QMouseEvent move(QEvent::MouseMove, away, f.canvas.viewport()->mapToGlobal(away), Qt::NoButton, Qt::LeftButton, {});
-    QApplication::sendEvent(f.canvas.viewport(), &move);
+    moveMouse(f.canvas, away);
     CHECK(shot() != placed);
     QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
     CHECK(shot() == placed);
@@ -578,9 +608,7 @@ TEST_CASE("Alt-drag on empty space selects what a freehand loop takes in (#499)"
     const std::vector<QPointF> loop{{-8, 0}, {0, -8}, {48, 40}, {40, 48}};  // a band along the diagonal
     QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, Qt::AltModifier, f.at(loop[0]));
     for (QPointF p : loop) {
-        QMouseEvent move(QEvent::MouseMove, f.at(p), f.canvas.viewport()->mapToGlobal(f.at(p)), Qt::NoButton, Qt::LeftButton,
-                         Qt::AltModifier);
-        QApplication::sendEvent(f.canvas.viewport(), &move);
+        moveMouse(f.canvas, f.at(p), Qt::AltModifier);
     }
     QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, Qt::AltModifier, f.at(loop.back()));
     CHECK(f.canvas.selection() == QSet<int>{0, 2});
@@ -647,9 +675,7 @@ TEST_CASE("Find Substructure selects all matches, preserves edits and seeds from
     canvas->setDocumentSilently(doc);
     canvas->fitToSelection();
     canvas->setSelection({1, 2});
-    QAction* find = nullptr;
-    for (auto* a : w.findChildren<QAction*>()) if (a->text() == "&Find Substructure…") find = a;
-    REQUIRE(find);
+    QAction* find = actionNamed(w, "&Find Substructure…");
     QString initial;
     const QString preview = qEnvironmentVariable("PENZENE_FIND_PREVIEW");
     QApplication::processEvents();
@@ -1698,26 +1724,16 @@ TEST_CASE("Delete returns the cursor to the previous point (#675)") {
     Document d;
     d.atoms = {{{0, 0}}, {{kBondLength, 0}}, {{2 * kBondLength, 0}}};
     d.bonds = {{0, 1}, {1, 2}};
-    SECTION("after deleting the atom under the cursor") {
+    for (double x : {2.0, 1.5}) {  // on the end atom, then on its bond
+        INFO(x);
         Fixture f;
         f.canvas.setDocumentSilently(d);
-        f.hover({2 * kBondLength, 0});
-        REQUIRE(f.canvas.hotspotAtom() == 2);
+        f.hover({x * kBondLength, 0});
+        REQUIRE((f.canvas.hotspotAtom() == 2) == (x == 2));
         QTest::keyClick(f.canvas.viewport(), Qt::Key_Delete);
         CHECK(f.doc().atoms.size() == 2);
         CHECK(f.canvas.hotspotAtom() == 1);
         f.key("1");  // drawing carries on from there
-        CHECK(f.doc().atoms.size() == 3);
-        CHECK(f.doc().bonds.size() == 2);
-    }
-    SECTION("after deleting the terminal bond under the cursor") {
-        Fixture f;
-        f.canvas.setDocumentSilently(d);
-        f.hover({1.5 * kBondLength, 0});
-        QTest::keyClick(f.canvas.viewport(), Qt::Key_Delete);
-        CHECK(f.doc().atoms.size() == 2);
-        CHECK(f.canvas.hotspotAtom() == 1);
-        f.key("1");
         CHECK(f.doc().atoms.size() == 3);
         CHECK(f.doc().bonds.size() == 2);
     }
@@ -1824,8 +1840,7 @@ TEST_CASE("copy and paste within Penzene keeps what ChemDraw files don't, such a
     canvas->setDocumentSilently(d);
     canvas->selectAll();
     for (const QString text : {"&Copy", "&Paste"})
-        for (auto* a : w.findChildren<QAction*>())
-            if (a->text() == text) a->trigger();
+        actionNamed(w, text)->trigger();
     REQUIRE(canvas->document().atoms.size() == 6);
     CHECK(canvas->document().brackets.size() == 2);
 }
@@ -1846,10 +1861,7 @@ TEST_CASE("choosing a tool explains it in the status bar (#93)") {
 TEST_CASE("Look Up on PubChem needs a structure (#500)") {
     App app;
     MainWindow w;
-    QAction* lookUp = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "Look Up on &PubChem") lookUp = a;
-    REQUIRE(lookUp);
+    QAction* lookUp = actionNamed(w, "Look Up on &PubChem");
     QMenu* structure = nullptr;
     for (auto* m : w.findChildren<QMenu*>())
         if (m->title() == "&Structure") structure = m;
@@ -1863,20 +1875,13 @@ TEST_CASE("Look Up on PubChem needs a structure (#500)") {
 
 TEST_CASE("drop an atom on another to merge; Shift for free angles and straight moves (#88)") {
     Fixture f;
-    auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods) {
-        QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, {}, f.at(from));
-        QMouseEvent move(QEvent::MouseMove, f.at(to), f.canvas.viewport()->mapToGlobal(f.at(to)), Qt::NoButton,
-                         Qt::LeftButton, mods);
-        QApplication::sendEvent(f.canvas.viewport(), &move);
-        QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, mods, f.at(to));
-    };
     // Two separate bonds; drag the second's end atom onto the first's.
     Document d;
     d.atoms = {{{0, 0}}, {{kBondLength, 0}}, {{60, 30}}, {{60 + kBondLength, 30}}};
     d.bonds = {{0, 1}, {2, 3}};
     f.canvas.setDocumentSilently(d);
     f.canvas.setTool(Canvas::Tool::Select);
-    drag({60, 30}, {kBondLength, 0}, {});
+    f.drag({60, 30}, {kBondLength, 0});
     CHECK(f.doc().atoms.size() == 3);
     CHECK(f.doc().bonds.size() == 2);
     CHECK(f.doc().neighbors(1).size() == 2);  // one connected chain now
@@ -1885,14 +1890,14 @@ TEST_CASE("drop an atom on another to merge; Shift for free angles and straight 
 
     // Shift-drag: moves along one axis only.
     f.canvas.setSelection({2, 3});
-    drag({60, 30}, {90, 36}, Qt::ShiftModifier);
+    f.drag({60, 30}, {90, 36}, Qt::ShiftModifier);
     CHECK(std::abs(f.doc().atoms[2].pos.y() - 30) < 1e-6);
     CHECK(std::abs(f.doc().atoms[2].pos.x() - 90) < 0.5);
 
     // Shift while drawing a bond: any angle, not snapped to 30 degrees.
     f.canvas.setDocumentSilently({});
     f.canvas.setTool(Canvas::Tool::Bond);
-    drag({0, 0}, {20, 20}, Qt::ShiftModifier);
+    f.drag({0, 0}, {20, 20}, Qt::ShiftModifier);
     REQUIRE(f.doc().bonds.size() == 1);
     QPointF v = f.doc().atoms[1].pos - f.doc().atoms[0].pos;
     CHECK(std::abs(std::atan2(v.y(), v.x()) * 180 / M_PI - 45) < 2);
@@ -2013,8 +2018,7 @@ TEST_CASE("preferences: default style for new documents, export resolution and b
     CHECK(QSettings().value("exportDpi").toInt() == 150);
     CHECK(QSettings().value("exportBackground").toString() == "white");
 
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&New") a->trigger();
+    actionNamed(w, "&New")->trigger();
     CHECK(canvas->document().style == "RSC");
 
     // White background: the corner pixel of an export is opaque white, not clear.
@@ -2116,8 +2120,7 @@ TEST_CASE("valence error colouring is a persisted view preference (#620)") {
     CHECK_FALSE(hasColour(QImage::fromData(QApplication::clipboard()->mimeData()->data("image/png")), true));
     CHECK_FALSE(QApplication::clipboard()->mimeData()->data("image/svg+xml").contains("#dc2828"));
     MainWindow reopened;
-    for (auto* a : reopened.findChildren<QAction*>())
-        if (a->text() == "Mark &Valence Errors") CHECK_FALSE(a->isChecked());
+    CHECK_FALSE(actionNamed(reopened, "Mark &Valence Errors")->isChecked());
     QSettings().remove("markValenceErrors");
     if (oldTheme.isValid()) QSettings().setValue("theme", oldTheme);
     else QSettings().remove("theme");
@@ -2142,10 +2145,7 @@ TEST_CASE("export checks the structure first, when turned on in Preferences (#39
     App app;
     MainWindow w;
     auto* canvas = w.findChild<Canvas*>();
-    QAction* exportAction = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Export…") exportAction = a;
-    REQUIRE(exportAction);
+    QAction* exportAction = actionNamed(w, "&Export…");
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);  // a native dialog can't be answered from here
     // Exports and says which modal came up first: the warning (cancelled) or the file dialog (dismissed).
     auto firstDialog = [&] {
@@ -2185,10 +2185,7 @@ TEST_CASE("export checks the structure first, when turned on in Preferences (#39
     canvas->setDocumentSilently(*chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O"));  // aspirin: nothing to report
     CHECK(firstDialog() == "file dialog");
     // Cut is a copy first: cancelling the warning leaves the drawing where it was (#428).
-    QAction* cut = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "Cu&t") cut = a;
-    REQUIRE(cut);
+    QAction* cut = actionNamed(w, "Cu&t");
     const Document butanol = *chem::fromSmiles("CC(O)CC");
     canvas->setDocumentSilently(butanol);
     canvas->selectAll();
@@ -2216,14 +2213,8 @@ TEST_CASE("selected aromatic rings can use circles independently (#98)") {
     canvas->setDocumentSilently(*doc);
     QSet<int> selected(rings[0].begin(), rings[0].end());
     canvas->setSelection(selected);
-    QAction* oneRing = nullptr;
-    QAction* allRings = nullptr;
-    for (auto* action : w.findChildren<QAction*>()) {
-        if (action->text() == "Circles in Selected &Rings") oneRing = action;
-        if (action->text() == "&Aromatic Circles") allRings = action;
-    }
-    REQUIRE(oneRing);
-    REQUIRE(allRings);
+    QAction* oneRing = actionNamed(w, "Circles in Selected &Rings");
+    QAction* allRings = actionNamed(w, "&Aromatic Circles");
     oneRing->trigger();
     CHECK_FALSE(canvas->document().aromaticCircles);
     CHECK(canvas->document().aromaticCircleOverrides.size() == 1);
@@ -2248,11 +2239,7 @@ TEST_CASE("properties panel shows descriptors for the selection (#96)") {
     w.show();
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(*chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O"));
-    QAction* toggle = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Properties Panel") toggle = a;
-    REQUIRE(toggle);
-    toggle->trigger();
+    actionNamed(w, "&Properties Panel")->trigger();
     QApplication::processEvents();
     QLabel* panel = nullptr;
     for (auto* l : w.findChildren<QLabel*>())
@@ -2272,11 +2259,7 @@ TEST_CASE("mass spec panel shows the isotope pattern of the selection (#397)") {
         w.show();
         auto* canvas = w.findChild<Canvas*>();
         canvas->setDocumentSilently(*chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O"));
-        QAction* toggle = nullptr;
-        for (auto* a : w.findChildren<QAction*>())
-            if (a->text() == "&Mass Spec Panel") toggle = a;
-        REQUIRE(toggle);
-        toggle->trigger();
+        actionNamed(w, "&Mass Spec Panel")->trigger();
         QApplication::processEvents();
         auto* dock = w.findChild<QDockWidget*>("massSpec");
         REQUIRE(dock);
@@ -2322,10 +2305,7 @@ TEST_CASE("Arrange → Number Compounds numbers each molecule once, in scheme or
     MainWindow w;
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(*chem::fromSmiles("CCO.c1ccccc1"));
-    QAction* number = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Number Compounds") number = a;
-    REQUIRE(number);
+    QAction* number = actionNamed(w, "&Number Compounds");
     number->trigger();
     const auto& d = canvas->document();
     REQUIRE(d.texts.size() == 2);
@@ -2367,8 +2347,7 @@ TEST_CASE("NMR panel: a stick per set of equivalent atoms, lighting them on the 
     w.show();
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(*chem::fromSmiles("CCO.Cc1ccccc1"));  // ethanol 0-2, toluene 3-9
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&NMR Panel") a->trigger();
+    actionNamed(w, "&NMR Panel")->trigger();
     QApplication::processEvents();
     auto* dock = w.findChild<QDockWidget*>("nmr");
     REQUIRE(dock);
@@ -2904,10 +2883,7 @@ TEST_CASE("page mode: shown, saved, exported at page size (#105)") {
     MainWindow w;
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(*chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O"));
-    QAction* column = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "ACS single column") column = a;
-    REQUIRE(column);
+    QAction* column = actionNamed(w, "ACS single column");
     column->trigger();
     const Document& doc = canvas->document();
     CHECK(doc.page == "ACS single column");
@@ -3001,8 +2977,7 @@ TEST_CASE("template library: built-ins insert, selections save as templates (#32
     w.show();
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(Document{});
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Templates") a->trigger();
+    actionNamed(w, "&Templates")->trigger();
     QApplication::processEvents();
     auto* tree = w.findChild<QTreeWidget*>();
     REQUIRE(tree);
@@ -3054,10 +3029,7 @@ TEST_CASE("templates are reachable from the welcome card and the tool rail (#679
     CHECK(dock->isVisible());
     CHECK(library->isChecked());  // the View toggle and the rail button agree
 
-    QAction* viewToggle = nullptr;
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Templates") viewToggle = a;
-    REQUIRE(viewToggle);
+    QAction* viewToggle = actionNamed(w, "&Templates");
     CHECK(viewToggle->shortcut() == QKeySequence("Ctrl+Shift+T"));
     viewToggle->trigger();
     CHECK_FALSE(dock->isVisible());
@@ -3274,11 +3246,7 @@ TEST_CASE("3D rotation from the mouse and keyboard keeps stereo (#173)") {
     f.canvas.setTool(Canvas::Tool::Select);
     f.canvas.selectAll();
     const QPointF on = f.doc().atoms[3].pos;
-    QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, Qt::ShiftModifier | Qt::AltModifier, f.at(on));
-    QMouseEvent move(QEvent::MouseMove, f.at(on + QPointF(30, 12)), f.canvas.viewport()->mapToGlobal(f.at(on + QPointF(30, 12))),
-                     Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier | Qt::AltModifier);
-    QApplication::sendEvent(f.canvas.viewport(), &move);
-    QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, Qt::ShiftModifier | Qt::AltModifier, f.at(on + QPointF(30, 12)));
+    f.drag(on, on + QPointF(30, 12), Qt::ShiftModifier | Qt::AltModifier);
     CHECK_FALSE(f.doc() == menthol);  // it turned
     CHECK(chem::toSmiles(f.doc()) == smiles);
     QTest::keyClick(f.canvas.viewport(), Qt::Key_Up, Qt::ShiftModifier | Qt::AltModifier);
@@ -3320,8 +3288,7 @@ TEST_CASE("the Select flyout offers 3D rotation without modifier keys") {
     const QPoint on = canvas->mapFromScene(menthol.atoms[3].pos);
     const QPoint to = on + QPoint(75, 30);
     QTest::mousePress(canvas->viewport(), Qt::LeftButton, {}, on);
-    QMouseEvent move(QEvent::MouseMove, to, canvas->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
-    QApplication::sendEvent(canvas->viewport(), &move);
+    moveMouse(*canvas, to);
     QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, {}, to);
     CHECK_FALSE(canvas->document() == menthol);
     CHECK(chem::toSmiles(canvas->document()) == chem::toSmiles(menthol));
@@ -3332,13 +3299,8 @@ TEST_CASE("a triple bond is gapped where a bond in front crosses it (#429)") {
     cross.atoms = {{{-20, 0}}, {{20, 0}}, {{0, -20}}, {{0, 20}}};
     cross.bonds = {{0, 1}, {2, 3}};
     cross.bonds[0].order = 3;
-    auto inked = [&](QPointF at) {
-        const QImage img = renderImage(cross, {300, Qt::white});
-        const QPoint px = ((at - outputBounds(cross).topLeft()) * exportScale(cross) * 300 / 72).toPoint();
-        return img.pixelColor(px).lightness() < 160;
-    };
-    CHECK_FALSE(inked({1.6, 0}));  // beside the crossing, on the middle line
-    CHECK(inked({12, 0}));         // but drawn away from it
+    CHECK_FALSE(inkedInExport(cross, {1.6, 0}));  // beside the crossing, on the middle line
+    CHECK(inkedInExport(cross, {12, 0}));         // but drawn away from it
 }
 
 TEST_CASE("attachment points, π-ligands, bring to front and atom properties (#60)") {
@@ -3356,16 +3318,10 @@ TEST_CASE("attachment points, π-ligands, bring to front and atom properties (#6
     Document cross;
     cross.atoms = {{{-20, 0}}, {{20, 0}}, {{0, -20}}, {{0, 20}}};
     cross.bonds = {{0, 1}, {2, 3}};
-    auto inked = [](const Document& doc, QPointF at) {
-        const QImage img = renderImage(doc, {300, Qt::white});
-        const QRectF r = outputBounds(doc);
-        const QPoint px = ((at - r.topLeft()) * exportScale(doc) * 300 / 72).toPoint();
-        return img.pixelColor(px).lightness() < 160;
-    };
     const QPointF onHorizontal(1.6, 0);  // just beside the crossing, on the horizontal bond
-    CHECK_FALSE(inked(cross, onHorizontal));  // the horizontal bond (earlier) has the gap
+    CHECK_FALSE(inkedInExport(cross, onHorizontal));  // the horizontal bond (earlier) has the gap
     REQUIRE(edit::hotkey(cross, {-1, 0}, "f").bond == 1);
-    CHECK(inked(cross, onHorizontal));  // now in front, drawn through
+    CHECK(inkedInExport(cross, onHorizontal));  // now in front, drawn through
 
     f.canvas.setDocumentSilently(*chem::fromSmiles("CO"));
     QTimer::singleShot(0, [] {
@@ -3837,9 +3793,7 @@ TEST_CASE("Circled Charges is an undoable document setting (#623)") {
     d.append(*chem::fromSmiles("[Cl-]"), {100, 0});
     canvas->setDocumentSilently(d);
     canvas->fitToDocument();
-    QAction* charges = nullptr;
-    for (auto* a : w.findChildren<QAction*>()) if (a->text() == "Circled Charges") charges = a;
-    REQUIRE(charges);
+    QAction* charges = actionNamed(w, "Circled Charges");
     CHECK_FALSE(charges->isChecked());
     const QString preview = qEnvironmentVariable("PENZENE_CHARGES_PREVIEW");
     QApplication::processEvents();
@@ -3902,9 +3856,7 @@ TEST_CASE("journal presets appear in the menu and change physical canvas size (#
     const double zoom = canvas->transform().m11();
     const QString preview = qEnvironmentVariable("PENZENE_JOURNALS_PREVIEW");
     for (const QString& name : {QString("Nature"), QString("Angewandte"), QString("SYNLETT/SYNTHESIS")}) {
-        QAction* action = nullptr;
-        for (auto* a : w.findChildren<QAction*>()) if (a->text() == name) action = a;
-        REQUIRE(action);
+        QAction* action = actionNamed(w, name);
         action->trigger();
         CHECK(canvas->document().style == name);
         CHECK(canvas->transform().m11() / zoom == Catch::Approx(drawingStyle(name).bondLength / kBondLength));
@@ -4004,12 +3956,7 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     REQUIRE(rail.contains("Templates"));
     for (const char* g : {"Select", "Bonds", "Rings", "Atoms", "Arrows", "Shapes"}) REQUIRE(rail.contains(g));
     CHECK(rail["Bonds"]->isChecked());  // the single bond, chosen at start
-    auto flyout = [&](const QString& g) {
-        for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
-            if (f->findChild<QLabel*>("flyoutTitle")->text() == g.toUpper()) return f;
-        return static_cast<QFrame*>(nullptr);
-    };
-    auto* rings = flyout("Rings");
+    auto* rings = flyoutNamed(w, "Rings");
     REQUIRE(rings);
     CHECK_FALSE(rings->isVisible());
     rail["Rings"]->click();
@@ -4019,10 +3966,10 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     // Clicking a rail button again leaves its flyout where it opened, whichever group it is.
     for (const char* g : {"Select", "Bonds", "Rings", "Atoms", "Arrows", "Shapes"}) {
         rail[g]->click();
-        const QPoint opened = flyout(g)->pos();
+        const QPoint opened = flyoutNamed(w, g)->pos();
         rail[g]->click();
-        CHECK(flyout(g)->pos() == opened);
-        CHECK(flyout(g)->geometry().bottom() <= w.height());
+        CHECK(flyoutNamed(w, g)->pos() == opened);
+        CHECK(flyoutNamed(w, g)->geometry().bottom() <= w.height());
     }
     // Flyouts stay open until closed: picking a tool, opening another group or drawing doesn't hide them.
     auto pick = [](QFrame* f, int i) {
@@ -4032,12 +3979,12 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     };
     rail["Arrows"]->click();
     pick(rings, 2);
-    pick(flyout("Arrows"), 1);
+    pick(flyoutNamed(w, "Arrows"), 1);
     CHECK(rings->isVisible());
-    CHECK(flyout("Arrows")->isVisible());
+    CHECK(flyoutNamed(w, "Arrows")->isVisible());
     // The X closes just its own flyout.
-    flyout("Arrows")->findChild<QToolButton*>("close")->click();
-    CHECK_FALSE(flyout("Arrows")->isVisible());
+    flyoutNamed(w, "Arrows")->findChild<QToolButton*>("close")->click();
+    CHECK_FALSE(flyoutNamed(w, "Arrows")->isVisible());
     CHECK(rings->isVisible());
     // A flyout can be dragged by its title, and stays there (#466).
     auto* title = rings->findChild<QLabel*>("flyoutTitle");
@@ -4098,7 +4045,7 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     CHECK(holdsTools(rings));
     // Shapes lays its orbitals in rows at its usual width, but resized it flows like the rest.
     rail["Shapes"]->click();
-    auto* shapes = flyout("Shapes");
+    auto* shapes = flyoutNamed(w, "Shapes");
     dragCorner({shapes->width() - 3, shapes->height() - 3}, {500, 0}, shapes);
     QSet<int> ys;
     for (auto* b : shapes->findChildren<QToolButton*>(Qt::FindDirectChildrenOnly))
@@ -4107,7 +4054,7 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     CHECK(holdsTools(shapes));
     // Shrinking the window keeps an open flyout inside it.
     rail["Select"]->click();
-    auto* select = flyout("Select");
+    auto* select = flyoutNamed(w, "Select");
     select->move(w.width() - select->width() - 10, w.height() - select->height() - 10);
     w.resize(600, 400);
     CHECK(w.rect().contains(select->geometry()));
@@ -4204,14 +4151,7 @@ TEST_CASE("bold bonds meet without a notch at a skeletal atom (#217)") {
         doc.bonds.push_back({0, 2});
         doc.bonds[0].stereo = BondStereo::Bold;
         if (boldBoth) doc.bonds[1].stereo = BondStereo::Bold;
-        QImage img(400, 400, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter p(&img);
-        p.translate(200, 200);
-        p.scale(40, 40);
-        paintDocument(p, doc);
-        p.end();
-        auto inked = [&](QPointF at) { return qAlpha(img.pixel((at * 40 + QPointF(200, 200)).toPoint())) > 128; };
+        const auto inked = inkOf(doc);
         INFO((boldBoth ? "two bold bonds" : "bold and plain"));
         // Just past the bold bond's flat end, on the outside of the corner.
         if (boldBoth) {
@@ -4234,14 +4174,7 @@ TEST_CASE("bold and plain bonds meet without an outer step (#736)") {
         doc.bonds[0].stereo = BondStereo::Bold;
         doc.bonds.push_back({0, 2});
         doc.bonds.push_back({1, 3});
-        QImage img(900, 900, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter p(&img);
-        p.translate(450, 200);
-        p.scale(40, 40);
-        paintDocument(p, doc);
-        p.end();
-        auto inked = [&](QPointF at) { return qAlpha(img.pixel((at * 40 + QPointF(450, 200)).toPoint())) > 128; };
+        const auto inked = inkOf(doc);
         INFO("reversed=" << reversed << " mirror=" << mirror);
         CHECK_FALSE(inked({mirror * 0.9, 0.05}));
         CHECK_FALSE(inked({mirror * 0.9, kBondLength - 0.05}));
@@ -4265,14 +4198,7 @@ TEST_CASE("bold and double bonds in a ring meet without an outer step (#763)") {
             if (partial && doc.bonds[k].order == 2) doc.bonds[k].stereo = BondStereo::Partial;
         }
         doc.bonds[0].stereo = BondStereo::Bold;
-        QImage img(1400, 1100, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter p(&img);
-        p.translate(1200, 350);
-        p.scale(40, 40);
-        paintDocument(p, doc);
-        p.end();
-        auto inked = [&](QPointF at) { return qAlpha(img.pixel((at * 40 + QPointF(1200, 350)).toPoint())) > 128; };
+        const auto inked = inkOf(doc);
         INFO((first == 0 ? "bold double" : "bold beside doubles") << " partial=" << partial);
         // The same corners as beside single bonds (#736): nothing past the neighbour's outer edge, and no notch.
         CHECK_FALSE(inked({0.9, 0.05}));
@@ -4288,27 +4214,15 @@ TEST_CASE("bold and double bonds in a ring meet without an outer step (#763)") {
 
 TEST_CASE("bold joins retain crossing gaps and other bold joins (#736)") {
     App app;
-    auto render = [](const Document& doc) {
-        QImage img(800, 800, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter p(&img);
-        p.translate(400, 400);
-        p.scale(40, 40);
-        paintDocument(p, doc);
-        return img;
-    };
-    auto inked = [](const QImage& img, QPointF at) {
-        return qAlpha(img.pixel((at * 40 + QPointF(400, 400)).toPoint())) > 128;
-    };
     Document crossing;
     crossing.addAtom({0, 0}); crossing.addAtom({14.4, 0});
     crossing.addAtom({-12.47, 7.2});
     crossing.addAtom({3, -6}); crossing.addAtom({3, 6});
     crossing.bonds.push_back({0, 1}); crossing.bonds[0].stereo = BondStereo::Bold;
     crossing.bonds.push_back({0, 2}); crossing.bonds.push_back({3, 4});
-    auto img = render(crossing);
-    CHECK_FALSE(inked(img, {0.5, -0.8}));
-    CHECK_FALSE(inked(img, {0.75, -0.9}));
+    auto inked = inkOf(crossing);
+    CHECK_FALSE(inked({0.5, -0.8}));
+    CHECK_FALSE(inked({0.75, -0.9}));
 
     Document mixed;
     mixed.addAtom({0, 0}); mixed.addAtom({14.4, 0}); mixed.addAtom({0, 14.4});
@@ -4316,9 +4230,9 @@ TEST_CASE("bold joins retain crossing gaps and other bold joins (#736)") {
     mixed.bonds.push_back({0, 1}); mixed.bonds[0].stereo = BondStereo::Bold;
     mixed.bonds.push_back({0, 2}); mixed.bonds[1].stereo = BondStereo::Bold;
     mixed.bonds.push_back({0, 3});
-    img = render(mixed);
-    CHECK(inked(img, {-0.6, -0.1}));
-    CHECK(inked(img, {-0.5, -0.3}));
+    inked = inkOf(mixed);
+    CHECK(inked({-0.6, -0.1}));
+    CHECK(inked({-0.5, -0.3}));
 }
 
 TEST_CASE("the logo is the teal ring on a white tile (#273)") {
@@ -4443,9 +4357,7 @@ TEST_CASE("every tool button does its job pressed through accessibility, as scre
     };
     for (auto* rail : w.findChildren<QToolButton*>("railButton")) {
         INFO(rail->text().toStdString());
-        QFrame* fly = nullptr;
-        for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
-            if (f->findChild<QLabel*>("flyoutTitle")->text() == rail->text().toUpper()) fly = f;
+        QFrame* fly = flyoutNamed(w, rail->text());
         if (rail->text() == "Text") {
             CHECK_FALSE(fly);
             press(rail);
@@ -4692,8 +4604,7 @@ TEST_CASE("the Figure tools include a dashed ellipse (#222)") {
     dashedEllipse->trigger();
     QTest::mousePress(canvas->viewport(), Qt::LeftButton, {}, canvas->mapFromScene(QPointF(0, 0)));
     const QPoint to = canvas->mapFromScene(QPointF(60, 40));
-    QMouseEvent move(QEvent::MouseMove, to, canvas->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
-    QApplication::sendEvent(canvas->viewport(), &move);
+    moveMouse(*canvas, to);
     QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, {}, to);
     REQUIRE(canvas->document().arrows.size() == 1);
     CHECK(canvas->document().arrows[0].kind == ArrowKind::Ellipse);
@@ -4714,11 +4625,7 @@ TEST_CASE("the selection's rotate handle turns it; Shift snaps to 15° steps, Ct
         REQUIRE(knob);
         const QPointF c(kBondLength / 2, 0);
         const double r = QLineF(*knob, c).length(), a = qDegreesToRadians(degrees);
-        const QPoint to = f.at(c + r * QPointF(std::sin(a), -std::cos(a)));
-        QTest::mousePress(f.canvas.viewport(), Qt::LeftButton, mods, f.at(*knob));
-        QMouseEvent move(QEvent::MouseMove, to, f.canvas.viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
-        QApplication::sendEvent(f.canvas.viewport(), &move);
-        QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, mods, to);
+        f.drag(*knob, c + r * QPointF(std::sin(a), -std::cos(a)), mods);
         const QPointF v = f.doc().atoms[1].pos - f.doc().atoms[0].pos;  // was (1, 0)
         return qRadiansToDegrees(std::atan2(v.y(), v.x()));
     };
@@ -4771,10 +4678,7 @@ TEST_CASE("opening a file drops the previous drawing's selection") {
     Document d;
     for (int i = 0; i < 3; ++i) d.addAtom({i * 40.0, 0});
     const QString path = dir.filePath("three.penz");
-    QFile out(path);
-    REQUIRE(out.open(QIODevice::WriteOnly));
-    out.write(d.toJson());
-    out.close();
+    REQUIRE(writeWhole(path, d.toJson()));
     MainWindow w;
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(d);
@@ -4825,10 +4729,7 @@ TEST_CASE("Save replaces the file whole, and still saves where only the file is 
     const QString path = dir.filePath("mol.penz");
     Document d;
     d.addAtom({0, 0});
-    QFile out(path);
-    REQUIRE(out.open(QIODevice::WriteOnly));
-    out.write(d.toJson());
-    out.close();
+    REQUIRE(writeWhole(path, d.toJson()));
     MainWindow w;
     REQUIRE(w.openFile(path));
     auto* canvas = w.findChild<Canvas*>();
@@ -4840,8 +4741,7 @@ TEST_CASE("Save replaces the file whole, and still saves where only the file is 
     QTimer::singleShot(0, &w, [] {  // a failed save warns: dismiss it rather than hang
         if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
     });
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Save") a->trigger();
+    actionNamed(w, "&Save")->trigger();
     QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     QFile in(path);
     REQUIRE(in.open(QIODevice::ReadOnly));
@@ -4854,10 +4754,7 @@ TEST_CASE("a file dropped on the window opens") {
     App app;
     QTemporaryDir dir;
     const QString path = dir.filePath("ethane.penz");
-    QFile out(path);
-    REQUIRE(out.open(QIODevice::WriteOnly));
-    out.write(chem::fromSmiles("CC")->toJson());
-    out.close();
+    REQUIRE(writeWhole(path, chem::fromSmiles("CC")->toJson()));
     MainWindow w;
     w.show();
     auto* canvas = w.findChild<Canvas*>();
@@ -4984,10 +4881,7 @@ TEST_CASE("an export that can't be written in full leaves the old file whole (#3
     REQUIRE(doc);
     for (const char* name : {"old.png", "old.svg", "old.pdf"}) {
         const QString path = dir.filePath(name);
-        QFile old(path);
-        REQUIRE(old.open(QIODevice::WriteOnly));
-        old.write("old");
-        old.close();
+        REQUIRE(writeWhole(path, "old"));
         // Files may grow to 64 bytes: as a full disk, every export stops part way.
         auto previous = std::signal(SIGXFSZ, SIG_IGN);
         rlimit saved{};
@@ -4999,6 +4893,7 @@ TEST_CASE("an export that can't be written in full leaves the old file whole (#3
         setrlimit(RLIMIT_FSIZE, &saved);
         std::signal(SIGXFSZ, previous);
         CHECK_FALSE(ok);
+        QFile old(path);
         REQUIRE(old.open(QIODevice::ReadOnly));
         CHECK(old.readAll() == "old");
         old.close();
@@ -5144,10 +5039,7 @@ TEST_CASE("pages: tabs along the bottom, each with its own drawing and undo hist
     CHECK(sheets[1].doc.empty());
     QTemporaryDir dir;
     const QString path = dir.filePath("pages.penz");
-    QFile out(path);
-    REQUIRE(out.open(QIODevice::WriteOnly));
-    out.write(sheetsToJson({{"Scheme", *chem::fromSmiles("CCO")}, {"Notes", *chem::fromSmiles("O")}}));
-    out.close();
+    REQUIRE(writeWhole(path, sheetsToJson({{"Scheme", *chem::fromSmiles("CCO")}, {"Notes", *chem::fromSmiles("O")}})));
     MainWindow other;
     REQUIRE(other.openFile(path));
     auto* otherTabs = other.findChild<QTabBar*>("pageTabs");
@@ -5290,11 +5182,7 @@ TEST_CASE("opening a file while on a later page doesn't touch freed undo stacks 
     App app;
     QTemporaryDir dir;
     const QString three = dir.filePath("three.penz");
-    {
-        QFile f(three);
-        REQUIRE(f.open(QIODevice::WriteOnly));
-        f.write(sheetsToJson({{"A", *chem::fromSmiles("C")}, {"B", *chem::fromSmiles("N")}, {"C", *chem::fromSmiles("O")}}));
-    }
+    REQUIRE(writeWhole(three, sheetsToJson({{"A", *chem::fromSmiles("C")}, {"B", *chem::fromSmiles("N")}, {"C", *chem::fromSmiles("O")}})));
     MainWindow w;
     REQUIRE(w.openFile(three));
     auto* tabs = w.findChild<QTabBar*>("pageTabs");
@@ -5307,12 +5195,9 @@ TEST_CASE("Save after opening an SDF doesn't overwrite it, and never writes MOL 
     App app;
     QTemporaryDir dir;
     const QString sdf = dir.filePath("library.sdf");
-    QFile f(sdf);
-    REQUIRE(f.open(QIODevice::WriteOnly));
     const QByteArray library = QByteArray::fromStdString(chem::toMolBlock(*chem::fromSmiles("CCO")) + "$$$$\n" +
                                                          chem::toMolBlock(*chem::fromSmiles("N")) + "$$$$\n");
-    f.write(library);
-    f.close();
+    REQUIRE(writeWhole(sdf, library));
     MainWindow w;
     REQUIRE(w.openFile(sdf));
     w.findChild<Canvas*>()->commit(*chem::fromSmiles("CCC"), "edit");
@@ -5331,8 +5216,7 @@ TEST_CASE("Save after opening an SDF doesn't overwrite it, and never writes MOL 
         dialog->selectFile(image);
         static_cast<QDialog*>(dialog)->accept();
     });
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Save") a->trigger();
+    actionNamed(w, "&Save")->trigger();
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
     CHECK_FALSE(offered.endsWith("library.sdf"));
     QFile back(sdf);
@@ -5380,11 +5264,7 @@ TEST_CASE("another running Penzene's autosave is neither offered nor removed (#3
     QLockFile running(theirs + ".lock");  // held, as by a live process
     REQUIRE(running.tryLock(0));
     Document d = *chem::fromSmiles("CCO");
-    {
-        QFile f(theirs);
-        REQUIRE(f.open(QIODevice::WriteOnly));
-        f.write(d.toJson());
-    }
+    REQUIRE(writeWhole(theirs, d.toJson()));
     MainWindow w;
     w.autosave();  // nothing unsaved here: removes only its own copy
     int offered = 0;
@@ -5403,11 +5283,7 @@ TEST_CASE("a crashed Penzene's autosave is offered even when this process has it
     const QDir dir(QFileInfo(MainWindow::autosavePath()).path());
     dir.mkpath(".");
     const QString crashed = dir.filePath(QString("autosave-%1.penz").arg(QCoreApplication::applicationPid()));
-    {
-        QFile f(crashed);
-        REQUIRE(f.open(QIODevice::WriteOnly));
-        f.write(chem::fromSmiles("CCO")->toJson());
-    }
+    REQUIRE(writeWhole(crashed, chem::fromSmiles("CCO")->toJson()));
     MainWindow w;
     int offered = 0;
     QTimer::singleShot(0, &w, [&] {
@@ -5449,9 +5325,7 @@ TEST_CASE("the Shapes flyout has every orbital in every look; one clicked on an 
     MainWindow w;
     w.resize(1000, 700);
     w.show();
-    QFrame* shapes = nullptr;
-    for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
-        if (f->findChild<QLabel*>("flyoutTitle")->text() == "SHAPES") shapes = f;
+    QFrame* shapes = flyoutNamed(w, "Shapes");
     REQUIRE(shapes);
     int orbitals = 0;
     QToolButton* shadedP = nullptr;
@@ -5752,13 +5626,8 @@ TEST_CASE("Arrange → Group: grouped objects select, arrange and save as one (#
     d.append(*chem::fromSmiles("c1ccccc1"), {10 * kBondLength, 0});
     d.texts.push_back({{0, 3 * kBondLength}, "crude"});
     canvas->setDocumentSilently(d);
-    QAction *group = nullptr, *ungroup = nullptr;
-    for (auto* a : w.findChildren<QAction*>()) {
-        if (a->text() == "&Group") group = a;
-        if (a->text() == "&Ungroup") ungroup = a;
-    }
-    REQUIRE(group);
-    REQUIRE(ungroup);
+    QAction* group = actionNamed(w, "&Group");
+    QAction* ungroup = actionNamed(w, "&Ungroup");
     CHECK(group->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_G));
     canvas->setSelection({0}, {}, {0});
     group->trigger();
@@ -5837,13 +5706,8 @@ TEST_CASE("atoms added to a grouped molecule join its group: explicit hydrogens 
     d.append(*chem::fromSmiles("C"), {10 * kBondLength, 0});  // methane, ungrouped
     d.texts.push_back({{0, 3 * kBondLength}, "crude"});
     canvas->setDocumentSilently(d);
-    QAction *group = nullptr, *hydrogens = nullptr;
-    for (auto* a : w.findChildren<QAction*>()) {
-        if (a->text() == "&Group") group = a;
-        if (a->text() == "Add Explicit &Hydrogens") hydrogens = a;
-    }
-    REQUIRE(group);
-    REQUIRE(hydrogens);
+    QAction* group = actionNamed(w, "&Group");
+    QAction* hydrogens = actionNamed(w, "Add Explicit &Hydrogens");
     canvas->setSelection({0}, {}, {0});
     group->trigger();
     const int id = canvas->document().texts[0].group;
@@ -5893,8 +5757,7 @@ TEST_CASE("drag anywhere in a selected molecule's box moves it; a group has one 
     CHECK(doc.atoms[0].pos == before);
 
     canvas->setSelection(both);
-    for (auto* a : w.findChildren<QAction*>())
-        if (a->text() == "&Group") a->trigger();
+    actionNamed(w, "&Group")->trigger();
     canvas->setSelection(both);
     drag(gap, {0, 3 * kBondLength});  // grouped: one box, so the gap is inside it
     CHECK(len(doc.atoms[0].pos - before - QPointF(0, 3 * kBondLength)) < 1);
@@ -5934,11 +5797,6 @@ TEST_CASE("a flyout opens beside the open ones, and the tool layout is remembere
             if (b->text() == g) return b;
         return static_cast<QToolButton*>(nullptr);
     };
-    auto flyout = [](MainWindow& w, const QString& g) {
-        for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
-            if (f->findChild<QLabel*>("flyoutTitle")->text() == g.toUpper()) return f;
-        return static_cast<QFrame*>(nullptr);
-    };
     QPoint ringsAt;
     int ringsWidth = 0;
     {
@@ -5947,17 +5805,17 @@ TEST_CASE("a flyout opens beside the open ones, and the tool layout is remembere
         w.show();
         rail(w, "Bonds")->click();
         rail(w, "Rings")->click();
-        auto *bonds = flyout(w, "Bonds"), *rings = flyout(w, "Rings");
+        auto *bonds = flyoutNamed(w, "Bonds"), *rings = flyoutNamed(w, "Rings");
         CHECK_FALSE(rings->geometry().intersects(bonds->geometry()));  // beside Bonds, not over it
         rings->move(500, 400);
         rail(w, "Atoms")->click();
-        for (auto* other : {bonds, rings}) CHECK_FALSE(flyout(w, "Atoms")->geometry().intersects(other->geometry()));
+        for (auto* other : {bonds, rings}) CHECK_FALSE(flyoutNamed(w, "Atoms")->geometry().intersects(other->geometry()));
         for (const char* g : {"Select", "Arrows", "Shapes"}) rail(w, g)->click();
         w.resize(700, 500);  // no room for them all: each still inside the window
         for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
             if (f->isVisible()) CHECK(w.rect().contains(f->geometry()));
         w.resize(1400, 900);
-        for (const char* g : {"Bonds", "Atoms", "Select", "Arrows", "Shapes"}) flyout(w, g)->hide();
+        for (const char* g : {"Bonds", "Atoms", "Select", "Arrows", "Shapes"}) flyoutNamed(w, g)->hide();
         rings->move(500, 400);
         const QPoint corner(rings->width() - 3, rings->height() - 3);  // wider: more columns
         QTest::mousePress(rings, Qt::LeftButton, {}, corner);
@@ -5970,16 +5828,12 @@ TEST_CASE("a flyout opens beside the open ones, and the tool layout is remembere
         MainWindow w;  // the next launch
         w.resize(1400, 900);
         w.show();
-        auto* rings = flyout(w, "Rings");
+        auto* rings = flyoutNamed(w, "Rings");
         CHECK(rings->isVisible());
         CHECK(rings->pos() == ringsAt);
         CHECK(rings->width() == ringsWidth);
-        CHECK_FALSE(flyout(w, "Bonds")->isVisible());
-        QAction* reset = nullptr;
-        for (auto* a : w.findChildren<QAction*>())
-            if (a->text() == "Reset Tool &Layout") reset = a;
-        REQUIRE(reset);
-        reset->trigger();
+        CHECK_FALSE(flyoutNamed(w, "Bonds")->isVisible());
+        actionNamed(w, "Reset Tool &Layout")->trigger();
         CHECK_FALSE(rings->isVisible());
         CHECK_FALSE(QSettings().contains("toolLayout/2"));
         rail(w, "Rings")->click();
