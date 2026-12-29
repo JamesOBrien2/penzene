@@ -4893,3 +4893,27 @@ TEST_CASE("a CDX text's copy for older readers goes on past a character its font
     CHECK(chem::toCdx(d).contains("before ? after"));
 }
 #endif
+
+TEST_CASE("cleaning a three-coordinate chelate keeps the way it was turned") {
+    for (const char* smiles : {"Cl[Cu]1OCCO1", "Cl[Cu](N)O"}) {
+        for (double degrees : {120.0, -120.0}) {
+            INFO(smiles << " " << degrees);
+            Document d = chem::clean2D(*chem::fromSmiles(smiles));
+            QTransform turn;
+            turn.rotate(degrees);
+            for (Atom& a : d.atoms) a.pos = turn.map(a.pos);
+            const Document cleaned = chem::clean2D(d);
+            const QLineF before(d.atoms[1].pos, d.atoms[0].pos), after(cleaned.atoms[1].pos, cleaned.atoms[0].pos);
+            const double off = before.angleTo(after);
+            CHECK(std::min(off, 360 - off) < 5);
+        }
+    }
+}
+
+TEST_CASE("a JCAMP file with only an imaginary table says so") {
+    QString error;
+    const QByteArray imaginary = "##TITLE=imaginary\n##DATA TYPE=NMR SPECTRUM\n##.OBSERVE NUCLEUS=1H\n##.OBSERVE FREQUENCY=400\n"
+        "##XUNITS=HZ\n##DATA TABLE=(X++(I..I)),XYDATA\n800 1 2 3\n##END=\n";
+    CHECK(readJcamp(imaginary, &error).empty());
+    CHECK(error == "The NMR block has no real data table.");
+}

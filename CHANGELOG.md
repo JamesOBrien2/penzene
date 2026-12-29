@@ -6,6 +6,10 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Zoom In works again after Fit to Window has zoomed out to a very wide drawing.
+- A TLC spot's Rf keeps the font, size, bold or italic it is given.
+- Clean no longer turns a three-coordinate metal complex with a chelate round.
+- A JCAMP file with only an imaginary table says that, instead of asking for the FID to be processed.
 - Picking a colour, a ring fill or an element from its menu marks that tool's group on the tool rail.
 - Copy As SMILES, SMARTS, InChI and InChIKey keep the clipboard, and say so, when the structure isn't valid.
 - An & in a file, page or drawing style name shows in the menus and page tabs.

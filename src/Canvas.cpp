@@ -594,7 +594,7 @@ QPointF Canvas::viewCenter() const { return mapToScene(viewport()->rect().center
 
 void Canvas::zoomBy(double factor) {
     double s = transform().m11() / styleScale_ * factor;
-    if (s > 0.2 && s < 40) scale(factor, factor);
+    if (factor > 1 ? s < 40 : s > 0.2) scale(factor, factor);  // back from beyond a limit, where Fit can go
 }
 
 void Canvas::fitToDocument() {

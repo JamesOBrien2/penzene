@@ -211,6 +211,7 @@ std::vector<JcampSpectrum> readJcamp(const QByteArray& data, QString* error) {
         std::vector<Block> stack;
         std::vector<JcampSpectrum> out;
         size_t samples = 0;
+        bool noReal = false;  // an NMR block without a real table
         for (QString line : QString::fromUtf8(data).remove(QChar(0xfeff)).split('\n')) {
             line = line.section("$$", 0, 0).trimmed();
             if (line.isEmpty()) continue;
@@ -243,6 +244,7 @@ std::vector<JcampSpectrum> readJcamp(const QByteArray& data, QString* error) {
                             out.push_back(std::move(parsed));
                             real = true;
                         }
+                        noReal |= !real;
                         if (b.tables.empty()) fail(QT_TRANSLATE_NOOP("Jcamp", "The NMR block has no real data table."));
                     }
                     stack.pop_back();
@@ -264,6 +266,7 @@ std::vector<JcampSpectrum> readJcamp(const QByteArray& data, QString* error) {
             } else fail(QT_TRANSLATE_NOOP("Jcamp", "Unexpected text outside a spectrum block."));
         }
         if (!stack.empty()) fail(QT_TRANSLATE_NOOP("Jcamp", "The spectrum file is incomplete (missing END)."));
+        if (out.empty() && noReal) fail(QT_TRANSLATE_NOOP("Jcamp", "The NMR block has no real data table."));
         if (out.empty()) fail(QT_TRANSLATE_NOOP("Jcamp", "No processed 1H or 13C NMR spectrum was found. FIDs must be processed before import."));
         return out;
     } catch (const QString& message) {

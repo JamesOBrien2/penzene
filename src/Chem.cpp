@@ -769,7 +769,7 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                 }
                 for (int j = 0; j < i; ++j) {
                     const double angle = idealAngle(permutation[i], permutation[j]);
-                    if (membership[donors[i]] == membership[donors[j]] && angle > 120) score += 100;
+                    if (membership[donors[i]] == membership[donors[j]] && angle > 121) score += 100;
                 }
             }
             if (score < bestScore - 1e-9) bestScore = score, best = permutation;

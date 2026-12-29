@@ -7012,3 +7012,43 @@ TEST_CASE("a file that can't be written is reported, and a failed Save As change
     CHECK(QJsonDocument::fromJson(saved.readAll()).object()["version"].toInt() == 2);
 }
 #endif
+
+TEST_CASE("zooming in works again after Fit has gone below the zoom limit") {
+    Fixture f;
+    Document wide;
+    wide.addAtom({0, 0}), wide.addAtom({20000, 0});
+    f.canvas.setDocumentSilently(wide);
+    f.canvas.fitToDocument();
+    const double fitted = f.canvas.transform().m11();
+    f.canvas.zoomBy(0.8);
+    CHECK(f.canvas.transform().m11() == fitted);  // no further out
+    f.canvas.zoomBy(1.25);
+    CHECK(f.canvas.transform().m11() == Catch::Approx(1.25 * fitted));
+}
+
+TEST_CASE("an Rf label keeps the font, size, bold and italic it is given") {
+    Fixture f;
+    const auto& all = builtinTemplates();
+    const auto tlc = std::find_if(all.begin(), all.end(), [](const Template& t) { return t.name == "TLC plate"; });
+    REQUIRE(tlc != all.end());
+    f.canvas.insert(templateDocument(*tlc), "Insert");
+    auto labels = [&] {
+        std::vector<Text> out;
+        for (const Text& t : f.doc().texts)
+            if (t.rf) out.push_back(t);
+        return out;
+    };
+    REQUIRE(labels().size() == 4);
+    for (const Text& t : labels()) CHECK((t.scale == 0.7 && !t.bold));  // as made
+    f.canvas.selectAll();
+    f.canvas.setTextBold(true), f.canvas.setTextItalic(true), f.canvas.setTextFont("Courier"), f.canvas.setTextSize(20);
+    const double scale = labels()[0].scale;
+    CHECK(scale > 1);
+    Document moved = f.doc();
+    for (Arrow& a : moved.arrows)
+        if (a.kind == ArrowKind::Ellipse) a.from.ry() += 2, a.to.ry() += 2;
+    f.canvas.commit(moved, "Move");
+    REQUIRE(labels().size() == 4);
+    for (const Text& t : labels()) CHECK((t.bold && t.italic && t.font == "Courier" && t.scale == scale));
+    CHECK(labels()[0].text != "0.62");
+}
