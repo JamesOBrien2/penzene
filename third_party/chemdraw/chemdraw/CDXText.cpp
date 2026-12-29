@@ -45,6 +45,7 @@
 #include <stdlib.h>	// for atoi and friends
 #include <sstream>
 #include <list>
+#include <algorithm>
 
 extern void XMLPut(XMLDataSink &sink, CDXLabelDisplay  v);
 extern XMLPutEnum<CDXLabelDisplay> sXMLLabelDisplay;
@@ -72,7 +73,9 @@ namespace
         else
         {
             // Detect any unstyled 1st fragment and include it
-            size_t firstStart = inString.stylestart(0);
+            // Modified for Penzene: runs that start past the text or out of order never reach outside it
+            const size_t textLength = inString.length();
+            size_t firstStart = std::min(inString.stylestart(0), textLength);
             if (firstStart > 0)
             {
                 string legacyFragment(inString.str().begin(), inString.str().begin() + firstStart);
@@ -84,10 +87,12 @@ namespace
             }
 
             // We need to work through our styles, encoding a run at a time
+            size_t done = firstStart;
             for (size_t styleIndex=0; styleIndex<inString.nstyles(); styleIndex++)
             {
-                size_t runStart = inString.stylestart(styleIndex);
-                size_t runEnd = inString.styleend(styleIndex);
+                size_t runStart = done;
+                size_t runEnd = std::clamp(inString.styleend(styleIndex), runStart, textLength);
+                done = runEnd;
                 CDXStyle style = inString.style(styleIndex);
 
                 string legacyFragment(inString.str().begin() + runStart, inString.str().begin() + runEnd);

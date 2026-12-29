@@ -20,4 +20,7 @@ Changes for Penzene:
   (font names are escaped) and `CDXDocument.cpp` (a freed font table stayed listed).
 - `CDXObject.cpp` drops control characters XML can't hold, and `CDXUnicode.cpp` reads text of an unknown
   character set as Windows-1252 on macOS too (both marked).
+- Reading and writing faults fixed (each marked): `CDXArrow.cpp` (a dipole flag's value byte), `CDXMLParser.cpp`
+  (colours are rounded), `CDXStdObjects.cpp` (unresolved bonds look atoms up in one index), `CDXText.cpp` (style runs
+  outside the text) and `CDXUnicode.cpp` (a character the encoding lacks becomes ? on macOS).
 - `cs_auto_buffer.h`: an include guard, so the library can be built several files at a time.

@@ -90,6 +90,9 @@ private:
         length = need;
         codePoint = need == 1 ? lead : need == 2 ? lead & 0x1F : need == 3 ? lead & 0x0F : lead & 0x07;
         for (size_t k = 1; k < need; ++k) codePoint = (codePoint << 6) | (static_cast<unsigned char>(data[start + k]) & 0x3F);
+        const uint32_t least = need == 2 ? 0x80 : need == 3 ? 0x800 : need == 4 ? 0x10000 : 0;
+        if (codePoint < least || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint < 0xE000))
+            length = 1, codePoint = lead;  // overlong, past Unicode, or half a surrogate pair: not UTF-8 either
     }
 };
 #endif
