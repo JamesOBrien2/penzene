@@ -84,8 +84,6 @@ static const QHash<QString, QString>& groups() {
     return g;
 }
 
-QStringList abbreviations() { return groups().keys(); }
-
 std::optional<Atom> abbreviationHead(const QString& label) {
     auto it = groups().find(label);
     if (it == groups().end()) return std::nullopt;
@@ -241,7 +239,7 @@ Document expanded(const Document& doc, std::vector<int>* owner) {
 //   none wedged: the horizontal ones come toward the viewer.
 // - Haworth: a flattened 5- or 6-ring with a bold (front) edge; a substituent
 //   drawn straight up is toward the viewer seen from above, straight down away.
-Document projectionsAsWedges(const Document& in) {
+static Document projectionsAsWedges(const Document& in) {
     Document doc = in;
     const BondsAt at = in.bondsAt();
     const double tol = std::sin(qDegreesToRadians(4.0));
@@ -1921,11 +1919,6 @@ std::vector<Reaction> reactionsOf(const Document& doc) {
     return out;
 }
 
-std::optional<Reaction> reactionOf(const Document& doc) {
-    auto all = reactionsOf(doc);
-    return all.empty() ? std::nullopt : std::optional(all.front());
-}
-
 std::string toReactionSmiles(const std::vector<Reaction>& steps) {
     std::string out;
     for (const auto& r : steps) {
@@ -1977,7 +1970,7 @@ std::string toRdf(const std::vector<Reaction>& steps) {
 
 // Reactants + … → (agents above the arrow) → products, left to right; a step whose
 // reactants are the previous step's products carries on from them (#387).
-Document layoutReaction(const std::vector<Reaction>& steps) {
+static Document layoutReaction(const std::vector<Reaction>& steps) {
     Document out;
     const double gap = kBondLength;
     double x = 0;

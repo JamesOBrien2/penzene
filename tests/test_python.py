@@ -594,7 +594,6 @@ assert set(pz.__all__) == {n for n in dir(pz) if not n.startswith("_")} | {"__ve
 # published schema (docs/_static/penz.schema.json). Skipped where jsonschema isn't installed.
 if importlib.util.find_spec("jsonschema"):
     import glob
-    import json
 
     import jsonschema
 

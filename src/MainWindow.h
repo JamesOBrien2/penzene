@@ -9,7 +9,6 @@
 // ChemDraw's pasteboard type (binary CDX) as chemical/x-cdx, com.adobe.pdf as application/pdf,
 // and public.png as image/png (the bytes unchanged, so an exported drawing stays in them).
 struct ChemDrawPasteboard : QUtiMimeConverter {
-    ChemDrawPasteboard();
     QString mimeForUti(const QString& uti) const override;
     QString utiForMime(const QString& mime) const override;
     QVariant convertToMime(const QString&, const QList<QByteArray>& data, const QString&) const override;
@@ -62,8 +61,6 @@ public:
     // check, off unless turned on in Preferences) it only speaks up if there is one.
     void checkForUpdates(bool quietly);
     void maybeCheckForUpdates();  // at startup: weekly, if turned on
-    // The first start of a newer version shows its CHANGELOG.md section (not on a fresh install).
-    void maybeShowWhatsNew();
     void showWhatsNew();
     void autosave();  // writes unsaved changes to autosavePath() (every minute)
     static QString autosavePath();

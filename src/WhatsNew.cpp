@@ -2,7 +2,6 @@
 #include "Online.h"
 #include "Render.h"
 
-#include <QApplication>
 #include <QDialog>
 #include <QFile>
 #include <QGridLayout>

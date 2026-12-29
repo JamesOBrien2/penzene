@@ -9,7 +9,6 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <set>
 #include <tuple>
 
@@ -417,7 +416,7 @@ void ringOnBond(Document& doc, int bond, int n, bool aromatic) {
 // one end of the chair, whose other atoms all lie on one side of it: a long edge has atoms on both
 // sides, so they reached back over a ring already there (#417). `edge` (0 or 1, the ChemDraw 9 / 0
 // keys) picks the mirror image: the chair's pointed end at one atom of the bond or the other.
-void chairOnBond(Document& doc, int bond, int edge) {
+static void chairOnBond(Document& doc, int bond, int edge) {
     // Opposite edges parallel; roughly unit bonds. The other atoms are all left of 2 -> 3.
     static const QPointF chair[6] = {{0, 0}, {0.95, 0.35}, {1.95, 0.05}, {2.55, 0.75}, {1.6, 0.4}, {0.6, 0.7}};
     const Bond& b = doc.bonds[bond];

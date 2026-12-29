@@ -1,4 +1,3 @@
-#include "Canvas.h"
 #include "Chem.h"
 #include "MainWindow.h"
 #include "Styles.h"
@@ -60,7 +59,6 @@ int render(const QStringList& args) {
     p.addOption({"drawing-style", "Built-in or saved user drawing style name.", "name"});
     p.addOption({"clean", "Lay out each structure afresh with RDKit."});
     p.addOption({"peptide", "Read inputs that aren't files as peptide sequences (GFLS or Gly-Phe-Leu-Ser)."});
-    p.addPositionalArgument("inputs", "SMILES, .smi, .sdf, .inchi, .mol, .penz or .cdxml");
     if (!p.parse(args)) {
         std::fprintf(stderr, "penzene: %s\n", qPrintable(p.errorText()));
         return 2;
@@ -137,7 +135,6 @@ int descriptors(const QStringList& args) {
     p.addOption({{"o", "out"}, "CSV file to write (default: standard output).", "file"});
     p.addOption({"columns", "Columns to write, comma-separated, in order (default: all).", "list"});
     p.addOption({"peptide", "Read inputs that aren't files as peptide sequences (GFLS or Gly-Phe-Leu-Ser)."});
-    p.addPositionalArgument("inputs", "SMILES, .smi, .sdf, .inchi, .mol, .penz or .cdxml");
     if (!p.parse(args) || p.positionalArguments().isEmpty()) {
         std::fprintf(stderr, "usage: penzene --descriptors IN... [--columns a,b,...] [--out FILE.csv] [--peptide]\n");
         return 2;

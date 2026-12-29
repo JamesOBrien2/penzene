@@ -5,7 +5,6 @@
 
 #include <QAccessible>
 #include <QAccessibleWidget>
-#include <QImage>
 #include <QNativeGestureEvent>
 #include <QInputDialog>
 #include <QApplication>

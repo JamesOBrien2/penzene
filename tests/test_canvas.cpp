@@ -40,7 +40,6 @@
 #include <QDockWidget>
 #include <QPushButton>
 #include <QFrame>
-#include <QStackedWidget>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QMenuBar>
@@ -3359,7 +3358,7 @@ TEST_CASE("Arrange Scheme lines a reaction up (#109)") {
     auto centre = [&](const QString& smiles) {  // a molecule's centre, found by its SMILES
         QPolygonF pts;
         const auto want = chem::toSmiles(*chem::fromSmiles(smiles.toStdString()));
-        const auto parts = *chem::reactionOf(out);
+        const auto parts = chem::reactionsOf(out).at(0);
         for (const auto& r : {parts.reactants, parts.agents, parts.products})
             for (const auto& m : r)
                 if (chem::toSmiles(m) == want) {
@@ -3368,8 +3367,9 @@ TEST_CASE("Arrange Scheme lines a reaction up (#109)") {
                 }
         return QPointF(1e9, 1e9);
     };
-    const auto r = chem::reactionOf(out);
-    REQUIRE(r);
+    const auto steps = chem::reactionsOf(out);
+    REQUIRE(steps.size() == 1);
+    const auto* r = &steps[0];
     CHECK(r->reactants.size() == 2);
     CHECK(r->agents.size() == 1);
     CHECK(r->products.size() == 1);
@@ -3701,7 +3701,7 @@ TEST_CASE("update check: parsing GitHub's answer, comparing versions, off by def
     w.showPreferences();
 }
 
-TEST_CASE("What's New: a release's notes, once after an update, never on a fresh install (#208)") {
+TEST_CASE("What's New: a release's notes (#208)") {
     App app;
     const QString log = "# Changelog\n\n## Unreleased\n\n- soon\n\n## 0.9.0 (2026-10-01)\n\n- New thing\n- Other\n\n## 0.8.0 (2026-09-25)\n\n- Old\n";
     CHECK(online::releaseNotes(log, "0.9.0") == "- New thing\n- Other");
@@ -3711,35 +3711,6 @@ TEST_CASE("What's New: a release's notes, once after an update, never on a fresh
     QFile bundled(":/CHANGELOG.md");
     REQUIRE(bundled.open(QIODevice::ReadOnly));  // shipped in the app
     CHECK(bundled.readAll().startsWith("# Changelog"));
-
-    MainWindow w;
-    int shown = 0;
-    auto count = [&] {
-        QTimer::singleShot(0, [&] {
-            for (auto* top : QApplication::topLevelWidgets())
-                if (auto* d = qobject_cast<QDialog*>(top); d && d->isVisible() && d->windowTitle().startsWith("What's New"))
-                    ++shown, d->accept();
-        });
-    };
-    QSettings().remove("lastVersion");
-    count();
-    w.maybeShowWhatsNew();  // fresh install: nothing
-    QApplication::processEvents();
-    CHECK(shown == 0);
-    CHECK(QSettings().value("lastVersion").toString() == PENZENE_VERSION);
-    count();
-    w.maybeShowWhatsNew();  // same version again: nothing
-    QApplication::processEvents();
-    CHECK(shown == 0);
-    QSettings().setValue("lastVersion", "1.0.0");
-    count();
-    w.maybeShowWhatsNew();  // updated: once
-    QApplication::processEvents();
-    CHECK(shown == 1);
-    count();
-    w.maybeShowWhatsNew();
-    QApplication::processEvents();
-    CHECK(shown == 1);
 }
 
 TEST_CASE("What's New separates highlighted additions from smaller changes (#215)") {

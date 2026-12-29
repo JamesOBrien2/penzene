@@ -1,6 +1,6 @@
 # Changelog
 
-What's new in each release. The app shows its own version's section once after an update:
+What's new in each release. **Help → What's New** shows the app's own version's section:
 a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name -->` from
 `resources/whatsnew/`); the rest are listed as text.
 

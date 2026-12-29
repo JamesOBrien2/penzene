@@ -1430,8 +1430,9 @@ TEST_CASE("reactions: reaction SMILES and RXN, both ways (#101)") {
     REQUIRE(doc);
     REQUIRE(doc->arrows.size() == 1);
     CHECK(doc->texts.size() == 2);  // the "+" signs
-    auto r = chem::reactionOf(*doc);
-    REQUIRE(r);
+    const auto steps = chem::reactionsOf(*doc);
+    REQUIRE(steps.size() == 1);
+    const auto* r = &steps[0];
     CHECK(r->reactants.size() == 2);
     CHECK(r->agents.size() == 1);
     CHECK(r->products.size() == 2);
@@ -1444,18 +1445,19 @@ TEST_CASE("reactions: reaction SMILES and RXN, both ways (#101)") {
     CHECK(rxn.starts_with("$RXN"));
     auto back = chem::fromRxn(rxn);
     REQUIRE(back);
-    auto rb = chem::reactionOf(*back);
-    REQUIRE(rb);
+    const auto stepsBack = chem::reactionsOf(*back);
+    REQUIRE(stepsBack.size() == 1);
+    const auto* rb = &stepsBack[0];
     CHECK(rb->reactants.size() == 2);
     CHECK(rb->products.size() == 2);
     REQUIRE(rb->agents.size() == 1);
     CHECK(chem::toSmiles(rb->agents[0]) == canon("c1ccncc1"));
     const auto scheme = chem::fromRdf(chem::toRdf({*r}));
     REQUIRE(scheme);
-    CHECK(chem::toReactionSmiles(*chem::reactionOf(*scheme)) == chem::toReactionSmiles(*r));
+    CHECK(chem::toReactionSmiles(chem::reactionsOf(*scheme)) == chem::toReactionSmiles(*r));
     CHECK(chem::toSmiles(rb->products[0]) == canon("CC(=O)Oc1ccccc1C(=O)O"));
 
-    CHECK_FALSE(chem::reactionOf(*chem::fromSmiles("CCO")));
+    CHECK(chem::reactionsOf(*chem::fromSmiles("CCO")).empty());
     CHECK_FALSE(chem::fromReactionSmiles("CCO"));
     CHECK_FALSE(chem::fromRxn("not an rxn"));
 }
@@ -1509,7 +1511,6 @@ TEST_CASE("a multi-step scheme exports every step (#334)") {
     size_t rxns = 0;
     for (size_t at = rdf.find("$RFMT\n$RXN"); at != std::string::npos; at = rdf.find("$RFMT\n$RXN", at + 1)) ++rxns;
     CHECK(rxns == 2);
-    CHECK(chem::reactionOf(doc)->products.size() == 1);  // the first step, as before
     // Arrows a little apart in height are still one row, read left to right.
     Document straddle = doc;
     straddle.arrows[0].from.ry() += 1, straddle.arrows[0].to.ry() += 1;
@@ -1925,7 +1926,7 @@ TEST_CASE("shapes and lines: saved, exported and read from CDXML (#107)") {
     auto back = Document::fromJson(doc.toJson());
     REQUIRE(back);
     CHECK(*back == doc);
-    CHECK_FALSE(chem::reactionOf(doc));  // shapes aren't reaction arrows
+    CHECK(chem::reactionsOf(doc).empty());  // shapes aren't reaction arrows
     CHECK(documentBounds(doc).contains(QRectF(-40, -40, 80, 80)));
 
     auto cdx = chem::fromChemDraw(chem::toCdxml(doc));
@@ -4426,7 +4427,6 @@ TEST_CASE("portable styles retain advanced typography, layout and legacy default
         bad[key] = QJsonArray{};
         CHECK_FALSE(styleFromJson(bad));
     }
-    const QPointF back = unit(doc.atoms[0].pos - doc.atoms[1].pos);
     Document ethane = *chem::fromSmiles("CC");
     ethane.styleSettings = settings;
     const QPointF direction = edit::freeDirection(ethane, 1);

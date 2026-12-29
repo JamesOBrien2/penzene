@@ -3,7 +3,6 @@
 #include "Edit.h"
 #include "Render.h"
 
-#include <QFont>
 #include <QGraphicsView>
 #include <QPainterPath>
 #include <QPicture>
