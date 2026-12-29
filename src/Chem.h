@@ -14,10 +14,9 @@ std::optional<Document> fromMolBlock(const std::string& block);
 std::optional<Document> fromInchi(const std::string& inchi);
 // A peptide from its sequence: one-letter (GFLS; lower case for D) or three-letter (Gly-Phe-Leu-Ser), with Ac- and -NH2 caps.
 std::optional<Document> fromSequence(const QString& sequence);
-// ChemDraw .cdxml (molecules, arrows, text) or binary .cdx (molecules only,
-// where RDKit was built with ChemDraw support).
+// ChemDraw .cdxml or binary .cdx: molecules, arrows, shapes and text.
 std::optional<Document> fromChemDraw(const QByteArray& data);
-// .penz, .cdxml/.cdx, a Penzene SVG/PNG, MOL, or every record of an SDF,
+// .penz, .cdxml/.cdx, .rxn, .rdf, a Penzene SVG/PNG/PDF, MOL, or every record of an SDF,
 // .smi or .inchi file laid out as a grid, by extension.
 // leftOut: the names of a library's records that couldn't be read, left out of the grid (#584), or
 // of a .penz file's pages after the first.

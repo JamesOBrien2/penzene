@@ -64,7 +64,7 @@ int render(const QStringList& args) {
         return 2;
     }
     QStringList inputs = p.positionalArguments();
-    QString single;  // legacy form: penzene --render IN OUT.ext
+    QString single;  // one output file: penzene --render IN OUT.ext
     if (!p.isSet("out") && inputs.size() == 2) single = inputs.takeLast();
     if (inputs.isEmpty() || (!p.isSet("out") && single.isEmpty())) {
         std::fprintf(stderr, "usage: penzene --render IN... (OUT.svg|png|pdf | --out DIR) "

@@ -25,7 +25,7 @@ struct Sketch {
     void bond(int a, int b, BondStereo s = BondStereo::None) { d.bonds.push_back({a, b, 1, s}); }
 };
 
-// Haworth: the flattened ring, front edge bold; `up[k]` is ring atom k's substituent
+// Haworth: the flattened ring, front edge bold; `subs[k]` is ring atom k's substituent
 // straight up (true) or down, "" for none. Ring atom 0 is the ring O at the back.
 Document haworth(const std::vector<QPointF>& ring, const std::vector<std::pair<QString, bool>>& subs) {
     Sketch s;

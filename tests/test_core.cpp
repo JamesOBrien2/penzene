@@ -2433,7 +2433,7 @@ TEST_CASE("merging atoms keeps the dropped atom's brackets and ring overrides (#
     CHECK(doc.aromaticCircleOverrides == std::vector<std::vector<int>>{{0, 1}});
 }
 
-TEST_CASE("a .penz file keeps its pages, and older versions still open the first (#219)") {
+TEST_CASE("a .penz file keeps its pages, and one unreadable page refuses the file (#219)") {
     Document one, two;
     one.addAtom({0, 0});
     two.addAtom({0, 0}, 8), two.addAtom({kBondLength, 0}, 7);
@@ -2441,7 +2441,7 @@ TEST_CASE("a .penz file keeps its pages, and older versions still open the first
     const std::vector<Sheet> sheets{{"Scheme", one}, {"Mechanism", two}};
     const QByteArray json = sheetsToJson(sheets);
     CHECK(sheetsFromJson(json) == sheets);
-    CHECK(Document::fromJson(json) == one);  // what a version without pages reads
+    CHECK(Document::fromJson(json) == one);  // just the first page
     const auto single = sheetsFromJson(one.toJson());
     REQUIRE(single.size() == 1);
     CHECK(single[0].name == "Page 1");

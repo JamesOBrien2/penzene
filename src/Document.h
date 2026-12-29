@@ -155,7 +155,6 @@ struct Text {
     bool operator==(const Text&) const = default;
 };
 
-// A shaded ring interior (ChemDraw ring fill); atoms in ring order.
 // Brackets around some atoms (a repeat unit, a complex), sized to them as they
 // move; `label` is the subscript at the bottom right, e.g. "n", and `superscript` the text at the
 // top right: ‡ for a transition state, a charge such as •+ or 3− (#658).
@@ -167,6 +166,7 @@ struct Bracket {
     bool operator==(const Bracket&) const = default;
 };
 
+// A shaded ring interior (ChemDraw ring fill); atoms in ring order.
 struct Fill {
     std::vector<int> atoms;
     QColor color;

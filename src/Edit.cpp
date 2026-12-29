@@ -24,7 +24,6 @@ void transformAtoms(Document& doc, const std::vector<int>& atoms, const QTransfo
                          : b.position == BondPosition::Right ? BondPosition::Left : b.position;
 }
 
-// Direction for a new bond from `atom` that avoids existing bonds.
 // `newOrder` is the order of the bond about to be added: it makes the atom sp
 // (straight on) after a triple bond, or when it cumulates two double bonds.
 QPointF freeDirection(const Document& doc, int atom, int newOrder) {
@@ -540,7 +539,7 @@ Site site(const Document& doc, int at) {
     return inRing(doc, at) && hasDouble(doc, at) ? Site::Aromatic : Site::Secondary;
 }
 
-// The two 120° directions open to an atom with at most one bond: the zig-zag
+// The two chain directions open to an atom with at most one bond: the zig-zag
 // ("linear mode") one and the other ("cyclic mode").
 std::pair<QPointF, QPointF> openDirections(const Document& doc, int at) {
     QPointF lin = freeDirection(doc, at);
@@ -817,7 +816,7 @@ Hotspot hotkey(Document& doc, Hotspot h, const QString& t) {
             return h;
         }
         if (t == "j" || t == "J") {  // η5-cyclopentadienyl / η6-benzene, bonded through the ring's centre
-            // η-bonds have no SMILES or MOL form; the centroid is a bare dummy (*) there.
+            // η-bonds have no SMILES or MOL form; the centroid is left out there (chem::toRDKit).
             const int n = t == "j" ? 5 : 6;
             const QPointF centre = doc.atoms[at].pos + doc.awayDirection(at) * (1.6 * kBondLength);
             const auto ring = ringAt(doc, centre, n, n == 6);  // may reuse atoms already there

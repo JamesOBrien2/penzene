@@ -211,7 +211,7 @@ set_tests_properties(render-grid-check PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=of
 add_test(NAME render-pages COMMAND penzene --render ${CMAKE_SOURCE_DIR}/tests/data/penz/v2.0.0.penz ${CMAKE_BINARY_DIR}/pages.svg)
 set_tests_properties(render-pages PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "read only the first page of .*v2\\.0\\.0\\.penz")
-add_test(NAME render-format-case COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --format PNG)  # as before
+add_test(NAME render-format-case COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --format PNG)  # any case
 set_tests_properties(render-format-case PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "structure\\.png")
 # A SMILES is one even where a folder has its name, and a reaction SMILES is a scheme.
