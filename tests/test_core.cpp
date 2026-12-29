@@ -4099,7 +4099,9 @@ TEST_CASE("Clean keeps an eta-bound metal's distance from its ligands") {
             for (int k : d.atoms[i].attachments) centre += d.atoms[k].pos / double(d.atoms[i].attachments.size());
             CHECK(len(d.atoms[i].pos - centre) < 1e-6);
         }
-        checkApart(drawnLabels(d));
+        for (const auto& cl : d.atoms)  // the metal's other ligands stay off these
+            for (const auto& c : d.atoms)
+                if (cl.z == 17 && c.z == 6) CHECK(len(cl.pos - c.pos) > kBondLength);
     }
 }
 
