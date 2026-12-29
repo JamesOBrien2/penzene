@@ -1828,6 +1828,13 @@ TEST_CASE("R-groups and generic atoms export and read back (#34)") {
     Document ar = *chem::fromSmiles("CC");
     REQUIRE(edit::applyLabel(ar, 1, "Ar", true));
     CHECK(ar.atoms[1].z == 0);  // aryl, not argon
+    for (const char* label : {"R0", "R3000000000"}) {  // no MDL R-group has these numbers: kept as text
+        Document site = ar;
+        REQUIRE(edit::applyLabel(site, 1, label, true));
+        const auto back = chem::fromMolBlock(chem::toMolBlock(site));
+        REQUIRE(back);
+        CHECK(back->atoms[1].label == label);
+    }
     CHECK(ar.atoms[1].label == "Ar");
     REQUIRE(edit::applyLabel(ar, 1, "Ar"));
     CHECK(ar.atoms[1].z == 18);  // the strict (Python) path: the element

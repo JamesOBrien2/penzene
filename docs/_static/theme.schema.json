@@ -55,64 +55,22 @@
           "$ref": "#/$defs/color"
         },
         "window": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         },
         "surface": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         },
         "text": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         },
         "border": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         },
         "secondary": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         },
         "accentBackground": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/color"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/nullableColor"
         }
       }
     }
@@ -121,6 +79,16 @@
     "color": {
       "type": "string",
       "pattern": "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "nullableColor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/color"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "allOf": [

@@ -10,10 +10,9 @@
 #include <limits>
 #include <tuple>
 
-StyleSettings styleSettings(const DrawingStyle& s) {
-    const double k = s.bondLength / kBondLength;
-    StyleSettings result{s.name, s.bondLength, s.lineWidth * k, s.boldWidth * k, s.wedgeWidth * k, s.hashSpacing * k,
-                         s.bondSpacing, s.labelRadius * k, s.labelMargin * k, s.font, int(s.weight), s.fontSize * k};
+// The fields both kinds of style order alike; k converts between points and model units.
+template <class From, class To>
+static void copyRest(const From& s, To& result, double k) {
     result.chainAngle = s.chainAngle;
     result.snapAngle = s.snapAngle;
     result.bondSpacingAbsolute = s.bondSpacingAbsolute * k;
@@ -31,6 +30,13 @@ StyleSettings styleSettings(const DrawingStyle& s) {
     result.carbonLabels = s.carbonLabels;
     result.circledCharges = s.circledCharges;
     result.aromaticCircles = s.aromaticCircles;
+}
+
+StyleSettings styleSettings(const DrawingStyle& s) {
+    const double k = s.bondLength / kBondLength;
+    StyleSettings result{s.name, s.bondLength, s.lineWidth * k, s.boldWidth * k, s.wedgeWidth * k, s.hashSpacing * k,
+                         s.bondSpacing, s.labelRadius * k, s.labelMargin * k, s.font, int(s.weight), s.fontSize * k};
+    copyRest(s, result, k);
     return result;
 }
 
@@ -38,23 +44,7 @@ DrawingStyle modelStyle(const StyleSettings& s) {
     const double k = kBondLength / s.bondLength;
     DrawingStyle result{s.name, s.bondLength, s.lineWidth * k, s.boldWidth * k, s.wedgeWidth * k, s.hashSpacing * k,
                         s.bondSpacing, s.labelRadius * k, s.font, QFont::Weight(s.weight), s.fontSize * k, s.labelMargin * k};
-    result.chainAngle = s.chainAngle;
-    result.snapAngle = s.snapAngle;
-    result.bondSpacingAbsolute = s.bondSpacingAbsolute * k;
-    result.italic = s.italic;
-    result.captionFont = s.captionFont;
-    result.captionWeight = s.captionWeight;
-    result.captionSize = s.captionSize * k;
-    result.captionItalic = s.captionItalic;
-    result.scriptScale = s.scriptScale;
-    result.subscriptOffset = s.subscriptOffset;
-    result.superscriptOffset = s.superscriptOffset;
-    result.chargesOnAtom = s.chargesOnAtom;
-    result.rGroupSuperscript = s.rGroupSuperscript;
-    result.hideImplicitHydrogens = s.hideImplicitHydrogens;
-    result.carbonLabels = s.carbonLabels;
-    result.circledCharges = s.circledCharges;
-    result.aromaticCircles = s.aromaticCircles;
+    copyRest(s, result, k);
     return result;
 }
 
@@ -82,12 +72,18 @@ std::optional<StyleSettings> styleFromJson(const QJsonObject& o) {
     s.font = o["font"].toString();
     if (s.name.isEmpty() || s.name != s.name.trimmed() || s.name.size() > 100 || s.font.trimmed().isEmpty() || s.font.size() > 200) return std::nullopt;
     for (QChar c : s.name) if (c.category() == QChar::Other_Control) return std::nullopt;
-    for (auto [key, field, minimum, maximum] : {
-        std::tuple{"bondLength", &s.bondLength, 0.1, 1000.0}, {"lineWidth", &s.lineWidth, 0.001, 100.0},
-        {"boldWidth", &s.boldWidth, 0.001, 100.0}, {"wedgeWidth", &s.wedgeWidth, 0.001, 100.0},
-        {"hashSpacing", &s.hashSpacing, 0.001, 100.0}, {"bondSpacing", &s.bondSpacing, 0.0, 1.0},
-        {"labelRadius", &s.labelRadius, 0.0, 1000.0}, {"labelMargin", &s.labelMargin, 0.0, 100.0},
-        {"fontSize", &s.fontSize, 1.0, 200.0}}) {
+    for (auto [key, field, minimum, maximum, required] : {
+        std::tuple{"bondLength", &s.bondLength, 0.1, 1000.0, true}, {"lineWidth", &s.lineWidth, 0.001, 100.0, true},
+        {"boldWidth", &s.boldWidth, 0.001, 100.0, true}, {"wedgeWidth", &s.wedgeWidth, 0.001, 100.0, true},
+        {"hashSpacing", &s.hashSpacing, 0.001, 100.0, true}, {"bondSpacing", &s.bondSpacing, 0.0, 1.0, true},
+        {"labelRadius", &s.labelRadius, 0.0, 1000.0, true}, {"labelMargin", &s.labelMargin, 0.0, 100.0, true},
+        {"fontSize", &s.fontSize, 1.0, 200.0, true},
+        // Older files lack these.
+        {"chainAngle", &s.chainAngle, 1.0, 179.0, false}, {"snapAngle", &s.snapAngle, 1.0, 90.0, false},
+        {"bondSpacingAbsolute", &s.bondSpacingAbsolute, 0.0, 1000.0, false},
+        {"captionSize", &s.captionSize, 0.0, 200.0, false}, {"scriptScale", &s.scriptScale, 0.05, 2.0, false},
+        {"subscriptOffset", &s.subscriptOffset, -2.0, 2.0, false}, {"superscriptOffset", &s.superscriptOffset, -2.0, 2.0, false}}) {
+        if (!required && !o.contains(key)) continue;
         const QJsonValue v = o[key];
         const double n = v.toDouble(std::numeric_limits<double>::quiet_NaN());
         if (!v.isDouble() || !std::isfinite(n) || n < minimum || n > maximum) return std::nullopt;
@@ -96,17 +92,6 @@ std::optional<StyleSettings> styleFromJson(const QJsonObject& o) {
     const double weight = o["weight"].toDouble();
     if (!o["weight"].isDouble() || weight < 1 || weight > 1000 || std::floor(weight) != weight) return std::nullopt;
     s.weight = int(weight);
-    for (auto [key, field, minimum, maximum] : {
-        std::tuple{"chainAngle", &s.chainAngle, 1.0, 179.0}, {"snapAngle", &s.snapAngle, 1.0, 90.0},
-        {"bondSpacingAbsolute", &s.bondSpacingAbsolute, 0.0, 1000.0},
-        {"captionSize", &s.captionSize, 0.0, 200.0}, {"scriptScale", &s.scriptScale, 0.05, 2.0},
-        {"subscriptOffset", &s.subscriptOffset, -2.0, 2.0}, {"superscriptOffset", &s.superscriptOffset, -2.0, 2.0}}) {
-        if (!o.contains(key)) continue;
-        const auto value = o[key];
-        const double number = value.toDouble(std::numeric_limits<double>::quiet_NaN());
-        if (!value.isDouble() || !std::isfinite(number) || number < minimum || number > maximum) return std::nullopt;
-        *field = number;
-    }
     for (auto [key, field] : {std::pair{"italic", &s.italic}, {"captionItalic", &s.captionItalic},
          {"chargesOnAtom", &s.chargesOnAtom}, {"rGroupSuperscript", &s.rGroupSuperscript},
          {"hideImplicitHydrogens", &s.hideImplicitHydrogens}}) {
@@ -127,13 +112,10 @@ std::optional<StyleSettings> styleFromJson(const QJsonObject& o) {
     }
     if (s.captionFont.size() > 200 || s.captionFont != s.captionFont.trimmed() ||
         (!s.carbonLabels.isEmpty() && s.carbonLabels != "none" && s.carbonLabels != "terminal" && s.carbonLabels != "all")) return std::nullopt;
-    if (o.contains("aromaticCircles")) {
-        if (!o["aromaticCircles"].isBool()) return std::nullopt;
-        s.aromaticCircles = o["aromaticCircles"].toBool();
-    }
-    if (o.contains("circledCharges")) {
-        if (!o["circledCharges"].isBool()) return std::nullopt;
-        s.circledCharges = o["circledCharges"].toBool();
+    for (auto [key, field] : {std::pair{"aromaticCircles", &s.aromaticCircles}, {"circledCharges", &s.circledCharges}}) {
+        if (!o.contains(key)) continue;
+        if (!o[key].isBool()) return std::nullopt;
+        *field = o[key].toBool();
     }
     return s;
 }

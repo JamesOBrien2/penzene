@@ -395,7 +395,7 @@ NB_MODULE(_penzene, m) {
             "set_label",
             [](PyDocument& self, int atom, const std::string& label, bool generic) {
                 Document& d = self.edit();
-                if (atom < 0 || atom >= int(d.atoms.size())) throw nb::index_error("no such atom");
+                requireAtom(d, atom);
                 Document next = d;
                 if (!edit::applyLabel(next, atom, qs(label), generic))
                     throw nb::value_error(("not an element, abbreviation or SMILES: " + label).c_str());
@@ -461,11 +461,10 @@ NB_MODULE(_penzene, m) {
                 Document& d = self.edit();
                 const QColor c = parseColor(color, "color must be");
                 for (int i : atoms) atomAt(d, i);
-                std::vector<int> set = atoms;
-                std::sort(set.begin(), set.end());
+                auto sorted = [](std::vector<int> v) { return std::sort(v.begin(), v.end()), v; };
+                const auto set = sorted(atoms);
                 if (std::adjacent_find(set.begin(), set.end()) != set.end() || set.size() < 3)
                     throw nb::value_error("a fill needs at least three different atoms");
-                auto sorted = [](std::vector<int> v) { return std::sort(v.begin(), v.end()), v; };
                 for (const auto& ring : chem::rings(d))  // a ring's own order, however its atoms were listed
                     if (sorted(ring) == set) atoms = ring;
                 for (size_t i = 0; i < d.fills.size(); ++i)
@@ -496,9 +495,7 @@ NB_MODULE(_penzene, m) {
             [](PyDocument& self, std::vector<int> atoms, bool round, const std::string& label, const std::string& superscript) {
                 Document& d = self.edit();
                 if (atoms.empty()) throw nb::value_error("a bracket needs atoms");
-                for (int i : atoms) atomAt(d, i);
-                std::sort(atoms.begin(), atoms.end());
-                atoms.erase(std::unique(atoms.begin(), atoms.end()), atoms.end());
+                atoms = selectedAtoms(d, std::move(atoms));
                 d.brackets.push_back({atoms, !round, qs(label), qs(superscript)});
                 return int(d.brackets.size()) - 1;
             },
@@ -611,10 +608,7 @@ NB_MODULE(_penzene, m) {
             "remove_atoms",
             [](PyDocument& self, std::vector<int> atoms) {
                 Document& d = self.edit();
-                for (int i : atoms)
-                    if (i < 0 || i >= int(d.atoms.size())) throw nb::index_error("no such atom");
-                std::sort(atoms.begin(), atoms.end());
-                atoms.erase(std::unique(atoms.begin(), atoms.end()), atoms.end());
+                for (int i : atoms) requireAtom(d, i);
                 d.removeAtoms(atoms);
             },
             "atoms"_a,

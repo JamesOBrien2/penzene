@@ -292,13 +292,10 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
             preview->update();
             return;
         }
-        sample.style = s.name;
-        sample.styleSettings = s;
-        sample.circledCharges = s.circledCharges.value_or(document.circledCharges);
-        sample.aromaticCircles = s.aromaticCircles.value_or(document.aromaticCircles);
-        sample.carbonLabels = s.carbonLabels == "all" ? Document::CarbonLabels::All :
-            s.carbonLabels == "terminal" ? Document::CarbonLabels::Terminal :
-            s.carbonLabels == "none" ? Document::CarbonLabels::None : document.carbonLabels;
+        sample.circledCharges = document.circledCharges;  // the document's own, where the style leaves them
+        sample.aromaticCircles = document.aromaticCircles;
+        sample.carbonLabels = document.carbonLabels;
+        applyStyleSettings(sample, s);
         preview->document = sample;
         preview->message.clear();
         preview->update();

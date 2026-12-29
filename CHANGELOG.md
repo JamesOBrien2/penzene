@@ -6,6 +6,7 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- An atom labelled R0 keeps its label when saved as MOL.
 - Screen readers name the list in Check Structure.
 - Zoom In works again after Fit to Window has zoomed out to a very wide drawing.
 - A TLC spot's Rf keeps the font, size, bold or italic it is given.
