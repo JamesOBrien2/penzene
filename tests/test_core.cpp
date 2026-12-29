@@ -849,10 +849,9 @@ TEST_CASE("SMILES export never writes text that doesn't parse (#266)") {
     // From the fuzzer: an H label with four bonds, a charge and a stereocentre.
     Document doc;
     edit::Hotspot h{doc.addAtom({0, 0}), -1};
-    for (QChar k : QString("i0JKl4dy:+d")) h = edit::hotkey(doc, h, k);
-    const std::string smi = chem::toSmiles(doc);
-    INFO(smi);
-    CHECK((smi.empty() || chem::fromSmiles(smi)));
+    for (QChar k : QString("i0JKl4dy:d+")) h = edit::hotkey(doc, h, k);
+    REQUIRE(chem::properties(doc));  // a molecule RDKit accepts, whose SMILES it can't read back
+    CHECK(chem::toSmiles(doc).empty());
 }
 
 TEST_CASE("ChemDraw keeps drawing styles at their physical size (#624)") {
@@ -2078,6 +2077,7 @@ TEST_CASE("arrow heads: even on a tight curve, and a half head has no sliver (#2
     // A fishhook's single barb is on one side; the other side stays clear of the head.
     const Arrow hook{{0, 0}, {40, 0}, ArrowKind::Fishhook, 12};
     CHECK(std::min(inkBeside(hook, 1), inkBeside(hook, -1)) == 0);
+    CHECK(std::max(inkBeside(hook, 1), inkBeside(hook, -1)) > 0);
 }
 
 TEST_CASE("a charge sits clear of the bonds around its atom (#494)") {
@@ -3354,22 +3354,24 @@ TEST_CASE(".penz schema describes every field the app writes (#573)") {
     Document d = *chem::fromSmiles("C[C@H](N)C(=O)O");  // every feature, so every field is written
     Atom& a = d.atoms[1];
     a.charge = 1, a.label = "Me", a.color = Qt::red, a.map = 1, a.lonePairs = 1, a.radicals = 1, a.partial = 1;
-    a.isotope = 13, a.stereoGroup = StereoGroup::And, a.stereoGroupNumber = 1, a.attachments = {0, 2}, a.group = 0, a.standsFor = "N, O";
+    a.isotope = 13, a.hydrogens = 1, a.stereoGroup = StereoGroup::And, a.stereoGroupNumber = 1, a.attachments = {0, 2}, a.group = 0, a.standsFor = "N, O";
     d.bonds[0].stereo = BondStereo::Wedge, d.bonds[0].position = BondPosition::Left, d.bonds[0].color = Qt::red;
     edit::addEtaBond(d, d.addAtom({0, -40}, 46), {0, 1});
     Arrow arrow;
     arrow.to = {50, 0}, arrow.bend = 5, arrow.color = Qt::red, arrow.dashed = arrow.behind = arrow.crossed = true;
     arrow.look = OrbitalLook::Shaded, arrow.head = 2, arrow.fromAt = {0, -1}, arrow.toAt = {1, 2}, arrow.group = 0;
-    arrow.filled = true, arrow.fill = Qt::blue;
+    arrow.filled = arrow.plate = true, arrow.fill = Qt::blue;
     d.arrows.push_back(arrow);
     Text text{{0, 40}, "1"};
     text.scale = 2, text.color = Qt::red, text.compound = text.legend = true, text.anchor = 0, text.group = 0;
-    text.font = "Times New Roman", text.bold = text.italic = true;
+    text.font = "Times New Roman", text.bold = text.italic = text.rf = true, text.series = 1;
     d.texts.push_back(text);
     d.fills.push_back({{0, 1, 2}, Qt::red});
-    d.brackets.push_back({{0, 1}, false, "n"});
+    d.brackets.push_back({{0, 1}, false, "n", "+"});
     d.style = "ACS 1996", d.carbonLabels = Document::CarbonLabels::All, d.labelRatio = 0.5;
-    d.showStereo = d.showAtomNumbers = d.showShifts = d.aromaticCircles = true;
+    d.showStereo = d.showAtomNumbers = d.showShifts = d.aromaticCircles = d.circledCharges = true;
+    d.styleSettings = styleSettings(drawingStyle("RSC"));
+    d.styleSettings->circledCharges = d.styleSettings->aromaticCircles = true;
     d.page = "A4", d.aromaticCircleOverrides = {{0, 1, 2}};
     const QJsonObject root = QJsonDocument::fromJson(d.toJson()).object();
     QJsonObject page = properties("page");
@@ -3381,6 +3383,7 @@ TEST_CASE(".penz schema describes every field the app writes (#573)") {
         for (const auto& o : root[key].toArray()) described(o.toObject(), properties(def));
     }
     described(root["page"].toObject(), page["page"].toObject()["properties"].toObject());
+    described(root["styleSettings"].toObject(), properties("styleSettings"));
     QJsonObject v2 = properties("v2");
     v2["format"] = true;
     described(QJsonDocument::fromJson(sheetsToJson({{"A", d}, {"B", d}})).object(), v2);
@@ -3694,12 +3697,21 @@ TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)")
         Document d;
         for (int i = 0; i < n; ++i) d.addAtom(dirAt(180.0 * (i + 1) / (n + 1)) * kBondLength * 1.4);
         for (int i = 0; i + 1 < n; ++i) d.bonds.push_back({i, i + 1, i % 2 ? 1 : 2});
-        d.addAtom({0, 30}, 28);
+        d.addAtom({0, -30}, 28);
         return d;
     };
     auto held = [](Document d, std::vector<int> atoms) {
         edit::addEtaBond(d, int(d.atoms.size()) - 1, std::move(atoms));
         return d;
+    };
+    // Down from the metal's label, at x: where the first ink starts and where it ends.
+    auto inkBelow = [](const QImage& img, double x) {
+        double y = -15;
+        const auto inked = [&] { return qGray(img.pixel((QPointF(x, y) * 20 + QPointF(400, 400)).toPoint())) < 128; };
+        while (y < 19 && !inked()) y += 0.05;
+        const double from = y;
+        while (y < 19 && inked()) y += 0.05;
+        return std::pair{from, y};
     };
     for (int n : {3, 5}) {
         const Document free = chain(n);
@@ -3710,6 +3722,11 @@ TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)")
         CHECK(svgLines(bound).size() == n);  // single bonds, and the metal's
         CHECK(curves(bound) == curves(free) + 1);
         CHECK(bound.bonds[0].order == 2);  // only the drawing changes
+        const QImage img = imageOf(bound);
+        const auto bond = inkBelow(img, 0), curve = inkBelow(img, 1);
+        CHECK(bond.first == -15);  // the metal's bond, unbroken
+        CHECK(curve.first > 0);
+        CHECK(std::abs(bond.second - curve.second) < 0.4);  // as far as the curve, and no further
     }
     const Document diene = held(chain(4), {0, 1, 2, 3});  // one pattern of double bonds: as it was
     CHECK(svgLines(diene).size() == 6);

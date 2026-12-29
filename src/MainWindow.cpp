@@ -1637,6 +1637,7 @@ QWidget* MainWindow::checkStructure() {
     dialog->setWindowTitle(tr("Check Structure"));
     auto* layout = new QVBoxLayout(dialog);
     auto* list = new QListWidget;
+    list->setAccessibleName(dialog->windowTitle());
     layout->addWidget(list);
     auto check = [this, list] {
         list->clear();

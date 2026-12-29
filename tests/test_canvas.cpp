@@ -686,10 +686,14 @@ TEST_CASE("insert centres the fragment and selects it") {
     auto frag = chem::fromSmiles("CCO");
     REQUIRE(frag);
     f.canvas.insert(*frag, "Paste");
+    f.canvas.centerOn({300, 200});
     f.canvas.insert(*frag, "Paste");
     CHECK(f.canvas.document().atoms.size() == 6);
     CHECK(f.canvas.document().bonds[2].a == 3);
     CHECK(f.canvas.selection() == QSet<int>{3, 4, 5});
+    const QPointF centre = f.canvas.mapToScene(f.canvas.viewport()->rect().center());
+    CHECK(len(centre) > 100);  // the view did move
+    CHECK(len(documentBounds(f.canvas.selectedSubset()).center() - centre) < 0.01);
 }
 
 TEST_CASE("ring drag orients at 15° steps; Ctrl sizes a non-aromatic ring (#671)") {
@@ -807,7 +811,7 @@ TEST_CASE("main window screenshots") {
             REQUIRE(example);
             example->click();
             QApplication::processEvents();
-            if (!dir.isEmpty()) w.grab().save(QString("%1/%2-%3.png").arg(dir, s.name, theme.toLower()));
+            if (!dir.isEmpty()) REQUIRE(w.grab().save(QString("%1/%2-%3.png").arg(dir, s.name, theme.toLower())));
         }
     }
     QSettings().remove("theme");
@@ -1441,9 +1445,14 @@ TEST_CASE("ring fill: click inside toggles; survives delete, copy and save") {
     CHECK(f.doc().fills.empty());
     f.click(c);
     REQUIRE(f.doc().fills.size() == 1);
+    f.canvas.selectAll();
+    f.canvas.insert(f.canvas.selectedSubset(), "Paste");
+    REQUIRE(f.doc().fills.size() == 2);
+    CHECK(f.doc().fills[1].color == f.doc().fills[0].color);
+    for (int i = 0; i < 6; ++i) CHECK(f.doc().fills[1].atoms[i] == f.doc().fills[0].atoms[i] + int(nap->atoms.size()));
     Document d = f.doc();
     d.removeAtoms({d.fills[0].atoms[0]});
-    CHECK(d.fills.empty());  // a ring missing an atom loses its fill
+    CHECK(d.fills.size() == 1);  // a ring missing an atom loses its fill; the copy keeps its own
 }
 
 TEST_CASE("2 on a double bond swaps the side of its second line") {
@@ -2093,6 +2102,21 @@ TEST_CASE("preferences: default style for new documents, export resolution and b
         CHECK_FALSE(started.isWindowModified());
     }
 
+    // What the window copies has the saved resolution and background.
+    canvas->setDocumentSilently(*chem::fromSmiles("CCO"));
+    canvas->selectAll();
+    auto copied = [&] {
+        for (auto* a : w.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence::Copy) a->trigger();
+        return QImage::fromData(QApplication::clipboard()->mimeData()->data("image/png"));
+    };
+    CHECK(copied().pixelColor(0, 0) == QColor(Qt::white));
+    CHECK(copied().dotsPerMeterX() * 0.0254 == Catch::Approx(150).margin(0.1));
+    QSettings().remove("exportBackground");
+    QSettings().remove("exportDpi");
+    CHECK(copied().pixelColor(0, 0).alpha() == 0);
+    CHECK(copied().dotsPerMeterX() * 0.0254 == Catch::Approx(300).margin(0.1));
+
     // White background: the corner pixel of an export is opaque white, not clear.
     QTemporaryDir dir;
     auto doc = chem::fromSmiles("CCO");
@@ -2102,8 +2126,6 @@ TEST_CASE("preferences: default style for new documents, export resolution and b
     REQUIRE(exportDocument(*doc, dir.filePath("y.png")));
     CHECK(QImage(dir.filePath("y.png")).pixelColor(0, 0).alpha() == 0);
     QSettings().remove("defaultStyle");
-    QSettings().remove("exportBackground");
-    QSettings().remove("exportDpi");
 }
 
 TEST_CASE("valence error colouring is a persisted view preference (#620)") {
@@ -2582,6 +2604,12 @@ TEST_CASE("Experimental JCAMP overlay: import, nucleus, removal and failed repla
     twice.end();
     CHECK(drawn.size() > 0);
     CHECK(drawn.size() < 200000 * 16 / 4);
+    QImage shown(view->size() * 2, QImage::Format_RGB32);
+    shown.setDevicePixelRatio(2);
+    view->render(&shown);
+    int filled = 0;  // the samples alternate between 0 and 1, so the trace is a solid block
+    for (int x = 0; x < shown.width(); ++x) filled += shown.pixelColor(x, shown.height() / 2) != shown.pixelColor(0, 0);
+    CHECK(filled > shown.width() / 2);
     import(write("linked.jcamp", "##TITLE=two\n##DATA TYPE=LINK\n" + measured + carbon + "##END=\n"), false, 1);
     CHECK(nucleus->currentIndex() == 0);
     CHECK(view->accessibleDescription().contains("Experimental carbon: 4 samples"));
@@ -3672,9 +3700,19 @@ TEST_CASE("What's New: a release's notes, once after an update, never on a fresh
     QApplication::processEvents();
     CHECK(shown == 0);
     CHECK(QSettings().value("lastVersion").toString() == PENZENE_VERSION);
+    count();
     w.maybeShowWhatsNew();  // same version again: nothing
     QApplication::processEvents();
     CHECK(shown == 0);
+    QSettings().setValue("lastVersion", "1.0.0");
+    count();
+    w.maybeShowWhatsNew();  // updated: once
+    QApplication::processEvents();
+    CHECK(shown == 1);
+    count();
+    w.maybeShowWhatsNew();
+    QApplication::processEvents();
+    CHECK(shown == 1);
 }
 
 TEST_CASE("What's New separates highlighted additions from smaller changes (#215)") {
@@ -3880,6 +3918,7 @@ TEST_CASE("custom style editor saves a portable style and canvas undo restores i
     CHECK(canvas->transform().m11() == Catch::Approx(scale));
     w.findChild<QUndoGroup*>()->redo();
     CHECK(canvas->document().styleSettings == after.styleSettings);
+    QSettings().remove("theme");
 }
 
 TEST_CASE("Circled Charges is an undoable document setting (#623)") {
@@ -4640,7 +4679,7 @@ TEST_CASE("accessibility: every control is named, in the window, its closed flyo
     auto* canvas = w.findChild<Canvas*>();
     canvas->setDocumentSilently(*chem::fromSmiles("CCO"));
     canvas->selectAll();
-    QStringList unnamed;
+    QStringList unnamed, unopened;
     auto walk = [&](QWidget* top, const QString& where) {
         for (QWidget* c : top->findChildren<QWidget*>()) {
             if (c->focusPolicy() == Qt::NoFocus && !qobject_cast<QAbstractButton*>(c) || qobject_cast<QLabel*>(c)) continue;  // not a control
@@ -4654,21 +4693,26 @@ TEST_CASE("accessibility: every control is named, in the window, its closed flyo
     };
     walk(&w, "window");
     auto dialog = [&](const QString& what, const std::function<void()>& open) {
+        bool opened = false;
         QTimer::singleShot(0, &w, [&, what] {
-            if (QWidget* modal = QApplication::activeModalWidget()) {
-                walk(modal, what);
-                if (auto* d = qobject_cast<QDialog*>(modal)) d->reject();
-                else modal->close();
-            }
+            QWidget* shown = QApplication::activeModalWidget();
+            for (auto* d : w.findChildren<QDialog*>())  // Check Structure leaves the window usable
+                if (!shown && d->isVisible()) shown = d;
+            if (!shown) return;
+            opened = true;
+            walk(shown, what);
+            shown->close();
         });
         open();
         QApplication::processEvents();
+        if (!opened) unopened << what;
     };
     // Every dialog a menu opens ("…"), except the system's own file, print and colour pickers.
     for (QAction* a : w.findChildren<QAction*>()) {
         const QString text = a->text();
         if (text.endsWith(u'…') && a->isEnabled() && !text.contains("Open") && !text.contains("Save") && !text.contains("Print") &&
-            !text.contains("Export") && !text.contains("Colour") && !text.contains("Updates"))  // which asks GitHub
+            !text.contains("Export") && !text.contains("Colour") && !text.contains("Updates") &&  // which asks GitHub
+            text != "Add Te&xt After Selection…")  // typed on the canvas
             dialog(text, [a] { a->trigger(); });
     }
     dialog("atom properties", [&] { canvas->editAtomProperties(0); });
@@ -4677,8 +4721,9 @@ TEST_CASE("accessibility: every control is named, in the window, its closed flyo
     REQUIRE(editor);
     CHECK(editor->accessibleName() == "Text");
     QTest::keyClick(editor, Qt::Key_Escape);
-    INFO(unnamed.join("\n").toStdString());
+    INFO(unnamed.join("\n").toStdString() << "\nnot opened: " << unopened.join(", ").toStdString());
     CHECK(unnamed.isEmpty());
+    CHECK(unopened.isEmpty());
 }
 
 TEST_CASE("accessibility: an edit at the hotspot is announced too (#244)") {
@@ -4912,8 +4957,8 @@ TEST_CASE("a dashed arrow's head is solid") {
     auto head = [](ArrowKind kind, bool dashed) {
         Document d;
         d.arrows.push_back({{0, 0}, {50, 0}, kind, 0, {}, dashed});
-        const QImage img = renderImage(d, {288});  // 4 px per point; the frame starts 4 pt left of the tail
-        return img.copy(QRect(4 * (4 + 46.5), 0, 4 * 4, img.height()));  // the head beyond where the shafts stop
+        const QImage img = renderImage(d, {288});  // 4 px per point; the frame starts 1 pt left of the tail
+        return img.copy(QRect(4 * (1 + 46.5), 0, 4 * 4.5, img.height()));  // the head beyond where the shafts stop
     };
     for (auto kind : {ArrowKind::Reaction, ArrowKind::Retro}) CHECK(head(kind, true) == head(kind, false));
 }
@@ -5848,10 +5893,10 @@ TEST_CASE("drag anywhere in a selected molecule's box moves it; a group has one 
     };
     const QSet<int> both = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
     canvas->setSelection(both);
-    const QPointF was = doc.atoms[0].pos;
+    const QPointF was = doc.atoms[0].pos, other = doc.atoms[6].pos;
     drag(left, {0, 2 * kBondLength});  // the ring's empty middle: inside its box, on no atom or bond
     CHECK(len(doc.atoms[0].pos - was - QPointF(0, 2 * kBondLength)) < 1);
-    CHECK(len(doc.atoms[6].pos - (right + QPointF(0, 2 * kBondLength))) > 1e-6);  // both moved together
+    CHECK(len((doc.atoms[6].pos - other) - (doc.atoms[0].pos - was)) < 1e-6);  // both moved together
     const QPointF gap = (left + right) / 2 + QPointF(0, 2 * kBondLength);
     canvas->setSelection(both);
     const QPointF before = doc.atoms[0].pos;
@@ -6080,7 +6125,7 @@ TEST_CASE("Open says which records of a library it couldn't read (#584)") {
         if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) shown = box->text(), box->accept();
     });
     REQUIRE(w.openFile(QString(PENZENE_TEST_DATA) + "/broken.smi"));
-    CHECK(shown.contains("broken"));
+    CHECK(shown.endsWith(": broken"));  // the record's name, as well as the file's
     CHECK(chem::toSmiles(w.findChild<Canvas*>()->document()) == "CCO");
 }
 
@@ -6750,6 +6795,16 @@ TEST_CASE("predicted shifts show on the canvas in its ink, and go when turned of
     const QImage off = shot(false), on = shot(true);
     CHECK(on != off);
     CHECK(shot(false) == off);
+    Theme red;
+    red.ink = Qt::red;
+    canvas.setTheme(red);
+    const QImage plain = shot(false), shifts = shot(true);
+    int drawn = 0, other = 0;  // the shifts' own pixels: red on white
+    for (int y = 0; y < plain.height(); ++y)
+        for (int x = 0; x < plain.width(); ++x)
+            if (const QColor c = shifts.pixelColor(x, y); c != plain.pixelColor(x, y)) ++drawn, other += c.red() < 250;
+    CHECK(drawn > 0);
+    CHECK(other == 0);
 }
 
 #ifndef Q_OS_WIN
