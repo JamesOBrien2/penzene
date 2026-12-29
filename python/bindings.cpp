@@ -92,14 +92,19 @@ Document fromSmiles(const std::string& smiles) {
 }
 
 // A missing file is a FileNotFoundError, and still the ValueError it used to raise (the stability policy).
-[[noreturn]] void missingFile(const std::string& path) {
+// The module holds it under its own name, so that a process pool can pickle it.
+PyObject* missingFileType() {
     static PyObject* type = [] {
         PyObject* bases = PyTuple_Pack(2, PyExc_FileNotFoundError, PyExc_ValueError);
-        PyObject* t = PyErr_NewException("penzene.MissingFile", bases, nullptr);
+        PyObject* t = PyErr_NewException("penzene._penzene.MissingFile", bases, nullptr);
         Py_DECREF(bases);
         return t;
     }();
-    PyErr_SetString(type, ("no such file: " + path).c_str());
+    return type;
+}
+
+[[noreturn]] void missingFile(const std::string& path) {
+    PyErr_SetString(missingFileType(), ("no such file: " + path).c_str());
     throw nb::python_error();
 }
 
@@ -232,6 +237,7 @@ NB_MODULE(_penzene, m) {
     ensureApp();
     m.doc() = "Penzene: 2D chemical structures, drawn by the same engine as the app.";
     m.attr("__version__") = PENZENE_VERSION;
+    m.attr("MissingFile") = nb::handle(missingFileType());
 
     nb::class_<Atom>(m, "Atom", "An atom of a Document (read-only; edit through Document: set_label, remove_atoms). (since 0.4)")
         .def("__setattr__", [](const Atom&, const std::string& field, nb::handle) {
@@ -305,7 +311,7 @@ NB_MODULE(_penzene, m) {
                 return nb::module_::import_("json").attr("loads")(nb::str(json.constData(), json.size()));
             },
             [](PyDocument& self, const nb::dict& changes) {
-                const std::string text = nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(changes));
+                const std::string text = nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(changes, "allow_nan"_a = false));
                 const QJsonObject partial = QJsonDocument::fromJson(QByteArray::fromStdString(text)).object();
                 StyleSettings all = currentStyle(self.read());
                 all.circledCharges = all.aromaticCircles = false;  // so every optional key is known
@@ -324,10 +330,12 @@ NB_MODULE(_penzene, m) {
             "The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, "
             "scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it "
             "names, kept with the drawing: doc.style_settings = {\"scriptScale\": 1.2}. An unknown key raises "
-            "KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)")
+            "KeyError, a value out of range ValueError; setting style afterwards starts from that style again, "
+            "but keeps the drawing's aromaticCircles, carbonLabels and circledCharges unless the style sets them. (since 2.1)")
         .def(
             "add_atom",
             [](PyDocument& self, const std::string& label, double x, double y, bool generic) {
+                requireFinite(x), requireFinite(y);
                 Document& d = self.edit();
                 int i = d.addAtom({x, y});
                 if (!edit::applyLabel(d, i, qs(label), generic)) {
@@ -359,7 +367,7 @@ NB_MODULE(_penzene, m) {
             "add_eta_bond",
             [](PyDocument& self, int metal, std::vector<int> atoms, const std::string& style) {
                 Document& d = self.edit();
-                atomAt(d, metal);
+                if (!chem::isMetal(atomAt(d, metal).z)) throw nb::value_error("an eta bond goes to a metal; that atom isn't one");
                 if (atoms.empty()) throw nb::value_error("an eta bond needs at least two atoms");
                 atoms = selectedAtoms(d, std::move(atoms));
                 if (atoms.size() < 2) throw nb::value_error("an eta bond needs at least two atoms");
@@ -406,9 +414,10 @@ NB_MODULE(_penzene, m) {
                 if (order < 1 || order > 4) throw nb::value_error("order must be 1, 2, 3 or 4");
                 Bond& b = d.bonds[bond];
                 b.order = order;
-                if (order != 1) b.stereo = BondStereo::None;  // a wedge or hash is a single bond's
+                if (order != 1 && (b.stereo == BondStereo::Wedge || b.stereo == BondStereo::Hash || b.stereo == BondStereo::Wavy))
+                    b.stereo = BondStereo::None;  // a single bond's
             },
-            "bond"_a, "order"_a, "Make a bond single, double, triple or quadruple (a wedge or hash goes with a single bond). (since 2.0)")
+            "bond"_a, "order"_a, "Make a bond single, double, triple or quadruple. A wedge, hash or wavy bond becomes plain unless single; other styles stay. (since 2.0)")
         .def(
             "set_charge", [](PyDocument& self, int atom, int charge) { inRange(charge, -8, 8, "charge"), atomAt(self.edit(), atom).charge = charge; },
             "atom"_a, "charge"_a, "Set an atom's formal charge, -8 to 8. (since 2.0)")
@@ -499,6 +508,7 @@ NB_MODULE(_penzene, m) {
         .def(
             "add_text",
             [](PyDocument& self, double x, double y, const std::string& text) {
+                requireFinite(x), requireFinite(y);
                 Document& d = self.edit();
                 if (text.empty()) throw nb::value_error("no text");
                 d.texts.push_back({{x, y}, qs(text)});

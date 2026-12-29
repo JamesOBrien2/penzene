@@ -140,7 +140,7 @@ Write .penz (full fidelity), .mol, or ChemDraw .cdxml or .cdx; images go through
 
 ### `set_bond_order(self, bond: int, order: int) -> None`
 
-Make a bond single, double, triple or quadruple (a wedge or hash goes with a single bond). (since 2.0)
+Make a bond single, double, triple or quadruple. A wedge, hash or wavy bond becomes plain unless single; other styles stay. (since 2.0)
 
 ### `set_bond_style(self, bond: int, style: str) -> None`
 
@@ -180,7 +180,7 @@ Drawing style name, from drawing_styles(); includes saved user styles (since 0.4
 
 ### `Document.style_settings`
 
-The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it names, kept with the drawing: doc.style_settings = {"scriptScale": 1.2}. An unknown key raises KeyError, a value out of range ValueError; setting style afterwards starts from that style again. (since 2.1)
+The current drawing style's measurements as a dict in points (bondLength, lineWidth, fontSize, scriptScale…), as a .penz file's styleSettings holds them. Assigning a dict changes only the keys it names, kept with the drawing: doc.style_settings = {"scriptScale": 1.2}. An unknown key raises KeyError, a value out of range ValueError; setting style afterwards starts from that style again, but keeps the drawing's aromaticCircles, carbonLabels and circledCharges unless the style sets them. (since 2.1)
 
 ### `substitute(self, fragments: dict) -> Document`
 
