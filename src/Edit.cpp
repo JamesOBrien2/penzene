@@ -314,8 +314,8 @@ void syncPlates(Document& doc) {
     std::erase_if(doc.texts, [&](Text& t) {
         if (!t.rf) return false;
         if (k == labels.size()) return true;
-        const QColor color = t.color;  // a recoloured Rf keeps its colour
-        t = labels[k++], t.color = color;
+        const Text& l = labels[k++];  // its colour, font and size stay as the user set them
+        t.pos = l.pos, t.text = l.text, t.group = l.group;
         return false;
     });
     doc.texts.insert(doc.texts.end(), labels.begin() + k, labels.end());
