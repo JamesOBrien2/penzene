@@ -6,6 +6,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Python's `set_bond_order` keeps a partial, bold, dashed or other style that a multiple bond can have, and drops only a wedge, hash or wavy one.
+- Python's `add_eta_bond` raises ValueError for an atom that isn't a metal, as `add_atom` and `add_text` do for a position, and `style_settings` for a value, that is NaN or infinite.
+- Python's error for a missing file comes back from a process pool as the FileNotFoundError it is.
 - `penzene --render` takes a reaction SMILES, reads a SMILES that is also a folder's name, and names an unreadable file once. A missing .svg, .png or .pdf is an error for `--descriptors` too.
 - Finder offers Penzene for .inchi files, and Linux desktops for .mol, .sdf, .rxn, .rdf, .cdxml, .cdx, .smi and .inchi. The AppImage has Penzene's own icon and file types.
 - Python's `combinations` and `write_library` have type annotations.

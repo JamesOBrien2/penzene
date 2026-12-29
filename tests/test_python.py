@@ -670,3 +670,40 @@ reloaded_labels.set_label(3, "L", generic=True)
 assert reloaded_labels.atoms[3].label == "L"
 end_x, end_y = label_bond_ends(reloaded_labels)[2]
 assert ((12.5 - end_x) ** 2 + (-7.2 - end_y) ** 2) ** 0.5 > 3
+
+# A missing file's error reaches the parent of a process pool, which pickles it.
+import pickle
+try:
+    pz.read("nope.mol")
+except FileNotFoundError as e:
+    copy = pickle.loads(pickle.dumps(e))
+    assert isinstance(copy, FileNotFoundError) and isinstance(copy, ValueError) and "nope.mol" in str(copy)
+else:
+    raise AssertionError("expected FileNotFoundError")
+
+# What can't be kept is refused, and leaves the drawing as it was.
+strict = pz.from_smiles("C=CC.C")
+before = strict.to_json()
+nan, inf = float("nan"), float("inf")
+for name, bad in {
+    "nan setting": lambda: setattr(strict, "style_settings", {"lineWidth": nan, "bondLength": 20}),
+    "inf setting": lambda: setattr(strict, "style_settings", {"lineWidth": inf}),
+    "nan atom": lambda: strict.add_atom("C", nan, 0),
+    "inf text": lambda: strict.add_text(0, inf, "hi"),
+    "eta bond to a carbon": lambda: strict.add_eta_bond(3, [0, 1, 2]),
+}.items():
+    try:
+        bad()
+    except ValueError:
+        assert strict.to_json() == before, name
+    else:
+        raise AssertionError(name + " was accepted")
+
+# A new order takes away only the styles that are a single bond's.
+for style in ("partial", "bold", "dashed", "interaction", "wedge", "hash", "wavy"):
+    pair = pz.from_smiles("CC")
+    pair.set_bond_style(0, style)
+    pair.set_bond_order(0, 1)
+    assert pair.bonds[0].style == style
+    pair.set_bond_order(0, 2)
+    assert pair.bonds[0].style == ("none" if style in ("wedge", "hash", "wavy") else style), style
