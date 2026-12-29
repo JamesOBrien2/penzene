@@ -1,5 +1,7 @@
 """The Python module: the #47 snippet as written, plus the rest of the API."""
+import csv
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -495,6 +497,35 @@ assert records.to_smiles().count(".") == 1
 with open(library) as f:
     sdf = f.read()
 assert sdf.count("$$$$") == 2 and "> <ID>\ncpd-3\n" in sdf and "> <R1>\nOC\n" in sdf
+# A short row, an impossible site number, and text over several lines, as csv.DictReader reads them.
+one = pz.from_smiles("CC[1*]")
+rows = csv.DictReader(io.StringIO('R1,note,"Yield\n(%)"\nO,"one\n\ntwo\n$$$$ three",5\n\nN\n'))
+assert pz.write_library(one, rows, library) == []
+with open(library) as f:
+    sdf = f.read()
+assert "> <note>\none\ntwo\n $$$$ three\n\n> <Yield (%)>\n5\n\n$$$$\n" in sdf and "None" not in sdf, sdf
+assert pz.read(library).to_smiles() == "CCN.CCO"
+rows = list(csv.DictReader(io.StringIO("ID,R1\n1,O\n2\n3,N\n"))) + [{"R1": "O", "R99999999999": "C"}]
+assert [row for row, _ in pz.write_library(one, rows, library)] == [2, 4]
+crowded = pz.from_smiles("CC(C)(C)[1*]")
+crowded.add_bond(1, crowded.add_atom("C", 30, 30))
+assert pz.write_library(crowded, [{"R1": "C"}], library) == [(1, "not valid chemistry")]
+
+bonded = pz.from_smiles("CCO")
+for args in ((0, 1, 2), (1, 0, 1, "partial")):
+    try:
+        bonded.add_bond(*args)
+    except ValueError as e:
+        assert "already bonded" in str(e)
+    else:
+        raise AssertionError("a second bond between two atoms must raise")
+eta = pz.from_smiles("C=CC")
+eta.add_eta_bond(eta.add_atom("Pd", 0, 60), [0, 1])
+try:
+    eta.hotkeys(4, "o~")
+except ValueError:
+    pass
+assert eta.formula == pz.from_json(eta.to_json()).formula == "C3H7OPd"
 
 print("python ok", pz.__version__)
 

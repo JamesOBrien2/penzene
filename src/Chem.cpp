@@ -1778,7 +1778,8 @@ std::vector<Record> readRecords(const QString& path) {
     if (!f.open(QIODevice::ReadOnly)) return {};
     std::vector<Record> out;
     const QString text = QString::fromUtf8(f.readAll()).remove('\r');
-    const QStringList parts = ext == "sdf" ? text.split("$$$$") : text.split('\n');
+    static const QRegularExpression delimiter("^\\$\\$\\$\\$", QRegularExpression::MultilineOption);  // not within a data field's line
+    const QStringList parts = ext == "sdf" ? text.split(delimiter) : text.split('\n');
     for (const QString& raw : parts) {
         const QString part = ext == "sdf" ? raw : raw.trimmed();
         if (part.trimmed().isEmpty() || (ext != "sdf" && part.startsWith('#'))) continue;
