@@ -316,13 +316,12 @@ NB_MODULE(_penzene, m) {
                 StyleSettings all = currentStyle(self.read());
                 all.circledCharges = all.aromaticCircles = false;  // so every optional key is known
                 const QJsonObject known = styleFields(all);
-                QJsonObject merged = styleFields(currentStyle(self.read()));
+                QJsonObject merged = styleToJson(currentStyle(self.read()));
                 for (auto it = partial.begin(); it != partial.end(); ++it) {
                     if (!known.contains(it.key()))
                         throw nb::key_error(("not a style setting: " + it.key().toStdString()).c_str());
                     merged[it.key()] = it.value();
                 }
-                merged["format"] = "penzene-drawing-style", merged["version"] = 1;
                 const auto settings = styleFromJson(merged);
                 if (!settings) throw nb::value_error("style settings out of range or of the wrong type");
                 applyStyleSettings(self.edit(), *settings);

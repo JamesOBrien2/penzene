@@ -516,19 +516,18 @@ void mergeAtoms(Document& doc, const std::vector<std::pair<int, int>>& keepDrop)
 namespace {
 enum class Site { Primary, Secondary, Tertiary, Aromatic };
 
+// For an atom with two neighbours: can one be reached from the other without passing through it?
 bool inRing(const Document& doc, int at) {
-    auto nbs = doc.neighbors(at);
-    for (int start : nbs) {  // can another neighbour be reached without passing through `at`?
-        std::vector<bool> seen(doc.atoms.size());
-        seen[at] = seen[start] = true;
-        std::vector<int> stack{start};
-        while (!stack.empty()) {
-            int i = stack.back();
-            stack.pop_back();
-            for (int nb : doc.neighbors(i)) {
-                if (nb == at && i != start) return true;
-                if (!seen[nb]) seen[nb] = true, stack.push_back(nb);
-            }
+    const int start = doc.neighbors(at)[0];
+    std::vector<bool> seen(doc.atoms.size());
+    seen[at] = seen[start] = true;
+    std::vector<int> stack{start};
+    while (!stack.empty()) {
+        int i = stack.back();
+        stack.pop_back();
+        for (int nb : doc.neighbors(i)) {
+            if (nb == at && i != start) return true;
+            if (!seen[nb]) seen[nb] = true, stack.push_back(nb);
         }
     }
     return false;

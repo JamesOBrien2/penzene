@@ -58,8 +58,7 @@ def write_library(scaffold: Document, assignments: _Iterable[_Mapping[str | int,
             if not filled.formula:
                 failures.append((row, "not valid chemistry"))
                 continue
-            block = filled.to_molblock()
-            out.write(block if block.endswith("\n") else block + "\n")
+            out.write(filled.to_molblock())
             for key, value in assignment.items():
                 key = f"R{key}" if isinstance(key, int) else key
                 out.write(f"> <{' '.join(str(key).split())}>\n{_sdf_value(value)}\n\n")

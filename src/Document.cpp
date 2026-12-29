@@ -432,12 +432,10 @@ std::vector<std::vector<int>> Document::joined() const {
 
 std::vector<int> Document::removeBond(int bond) {
     const int a = bonds[bond].a, b = bonds[bond].b;
-    const bool dropA = neighbors(a).size() == 1;
-    const bool dropB = neighbors(b).size() == 1;
-    bonds.erase(bonds.begin() + bond);
     std::vector<int> drop;
-    if (dropA) drop.push_back(a);
-    if (dropB) drop.push_back(b);
+    for (int end : {a, b})
+        if (neighbors(end).size() == 1) drop.push_back(end);
+    bonds.erase(bonds.begin() + bond);
     return removeAtoms(drop);
 }
 

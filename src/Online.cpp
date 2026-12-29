@@ -87,7 +87,6 @@ QString fetch(const QUrl& url, const QString& key, QString* error, const QByteAr
                          reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404
                      ? QObject::tr("PubChem has no match.")  // answered, but without the property
                      : reply->errorString();
-    reply->deleteLater();
     return value;
 }
 

@@ -22,7 +22,7 @@ struct Sketch {
         if (label != "C") edit::applyLabel(d, i, label);
         return i;
     }
-    void bond(int a, int b, BondStereo s = BondStereo::None, int order = 1) { d.bonds.push_back({a, b, order, s}); }
+    void bond(int a, int b, BondStereo s = BondStereo::None) { d.bonds.push_back({a, b, 1, s}); }
 };
 
 // Haworth: the flattened ring, front edge bold; `up[k]` is ring atom k's substituent
@@ -283,8 +283,7 @@ std::vector<std::pair<QString, Document>> exampleDocuments() {
         const double turn = -90 - qRadiansToDegrees(std::atan2(o.y() - c.y(), o.x() - c.x()));
         for (auto& a : m.atoms) a.pos = c + rotated(a.pos - c, turn);
         const QPointF top = m.atoms[3].pos, nu = c + QPointF(-2.4 * kBondLength, 0);
-        Document nuc = *oh;
-        m.append(nuc, nu - nuc.atoms[0].pos);
+        m.append(*oh, nu - oh->atoms[0].pos);
         m.arrows.push_back({nu + QPointF(4, -9), c + QPointF(-5, -2), ArrowKind::Reaction, 12});
         m.arrows.push_back({(c + top) / 2 + QPointF(4, 5), top + QPointF(10, -5), ArrowKind::Reaction, -7});
         m.arrows[0].fromAt = {4, -1}, m.arrows[0].toAt = {1, -1};  // they move with the atoms and bond they're drawn on

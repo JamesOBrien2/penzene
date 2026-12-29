@@ -531,7 +531,6 @@ void Canvas::joinSelection() {
         return commit(next, tr("Join"));
     }
     if (atoms.size() != 2) return;
-    if (doc_.bondBetween(atoms[0], atoms[1]) >= 0) return;
     const std::vector<int> fragment = moleculeOf(doc_, atoms[0]);
     if (std::find(fragment.begin(), fragment.end(), atoms[1]) != fragment.end()) return;
     Document next = doc_;
@@ -1917,8 +1916,7 @@ void Canvas::editAtomProperties(int at) {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) return;
     Document next = doc_;
-    const QString was = atomText(a);
-    if (label->text().trimmed() != was && !applyLabel(next, at, label->text().trimmed(), true)) return;
+    if (label->text().trimmed() != atomText(a) && !applyLabel(next, at, label->text().trimmed(), true)) return;
     Atom& out = next.atoms[at];
     out.charge = charge->value(), out.map = map->value(), out.lonePairs = pairs->value(), out.radicals = radicals->value();
     out.partial = partial->currentIndex() == 1 ? 1 : partial->currentIndex() == 2 ? -1 : 0;
@@ -2165,7 +2163,7 @@ void Canvas::editText(int i, QPointF pos) {
         const QFontMetricsF fm(editor->font());
         double w = 0;
         for (const QString& line : editor->toPlainText().split('\n')) w = std::max(w, fm.horizontalAdvance(line));
-        const int lines = std::max(1, int(editor->toPlainText().count('\n')) + 1);
+        const int lines = int(editor->toPlainText().count('\n')) + 1;
         const int maxWidth = std::max(140, viewport()->width() - origin.x() - 8);
         const int width = std::clamp(int(std::ceil(w)) + 18, 140, maxWidth);
         const int height = int(std::ceil(fm.lineSpacing() * lines)) + 14;
@@ -2246,10 +2244,8 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
         const QPointF by = arrowDirection(key) * ((e->modifiers() & Qt::ShiftModifier) ? 10 : 1);
         return transformSelection(QTransform::fromTranslate(by.x(), by.y()), tr("Nudge"));
     }
-    if (arrow && !(e->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)))
-        return moveHotspot(arrowDirection(key), e->modifiers() & Qt::ShiftModifier);
-    if (arrow && (e->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)))
-        return duplicateSelection(arrowDirection(key));
+    if (plainArrow) return moveHotspot(arrowDirection(key), e->modifiers() & Qt::ShiftModifier);
+    if (arrow) return duplicateSelection(arrowDirection(key));
     if (key == Qt::Key_Escape) {
         if (drag_ == Drag::Erase) {
             drag_ = Drag::None;
@@ -2260,8 +2256,7 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
         return setSelection({});
     }
     if (key == Qt::Key_Delete || key == Qt::Key_Backspace) {
-        if (!selectedAtoms_.isEmpty() || !selectedArrows_.isEmpty() || !selectedTexts_.isEmpty())
-            return deleteSelection();
+        if (selection) return deleteSelection();
         Document next = doc_;
         std::vector<int> back, now;  // the atoms the cursor may return to, the best first, and every atom's new index
         if (hoverAtom_ >= 0) {
