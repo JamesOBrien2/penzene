@@ -101,6 +101,7 @@ jobs:
         shell: bash
         run: |
           mv .pixi .pixi-hidden
+          mv rdkit-prefix rdkit-hidden
           python -m venv venv
           if [ "$RUNNER_OS" = Windows ]; then PY="$PWD/venv/Scripts/python.exe"; else PY="$PWD/venv/bin/python"; fi
           $PY -m pip install -q wheelhouse/*.whl
@@ -108,6 +109,8 @@ jobs:
           # A lone O has no bonds, so any path in its SVG is a glyph: fonts must work.
           $PY -c "import penzene as pz; d = pz.Document(); d.add_atom('O'); s = d.to_svg(); assert '<path' in s, s[:2000]; print('glyphs ok')"
           PENZENE_TEST_DATA="$GITHUB_WORKSPACE/tests/data" $PY "$GITHUB_WORKSPACE/tests/test_python.py"
+          cd "$GITHUB_WORKSPACE"
+          mv rdkit-hidden rdkit-prefix   # the cache is saved from it
       - uses: actions/upload-artifact@v4
         with: {name: 'wheel-${{ matrix.name }}', path: wheelhouse/*.whl}
 

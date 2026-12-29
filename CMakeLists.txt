@@ -211,42 +211,19 @@ add_test(NAME render-grid-check COMMAND penzene --descriptors ${CMAKE_BINARY_DIR
 set_tests_properties(render-grid PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen FIXTURES_SETUP grid)
 set_tests_properties(render-grid-check PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen FIXTURES_REQUIRED grid
                      PASS_REGULAR_EXPRESSION "two,C2H9NO")  # ethanol and ammonia, not ammonia alone
-# ... and a record it can't read is reported, with a failing exit (#363).
-add_test(NAME render-grid-broken COMMAND penzene --render ${CMAKE_SOURCE_DIR}/tests/data/broken.smi ${CMAKE_BINARY_DIR}/broken.svg)
-set_tests_properties(render-grid-broken PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen WILL_FAIL ON)
 # A .penz file's other pages aren't drawn: said, not passed over in silence.
 add_test(NAME render-pages COMMAND penzene --render ${CMAKE_SOURCE_DIR}/tests/data/penz/v2.0.0.penz ${CMAKE_BINARY_DIR}/pages.svg)
 set_tests_properties(render-pages PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "read only the first page of .*v2\\.0\\.0\\.penz")
-# A misspelt drawing style or format is an error naming the choices, not a silent default.
-add_test(NAME render-bad-style COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --drawing-style RCS)
-set_tests_properties(render-bad-style PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "no drawing style \"RCS\"; choose from ACS 1996")
-add_test(NAME render-bad-format COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --format jpg)
-set_tests_properties(render-bad-format PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "no format \"jpg\"")
 add_test(NAME render-format-case COMMAND penzene --render CCO --out ${CMAKE_BINARY_DIR}/render-bad --format PNG)  # as before
 set_tests_properties(render-format-case PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "structure\\.png")
-add_test(NAME render-missing-input COMMAND penzene --render ${CMAKE_BINARY_DIR}/nothing-here.mol ${CMAKE_BINARY_DIR}/x.svg)
-set_tests_properties(render-missing-input PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "no such file .*nothing-here\\.mol")
-add_test(NAME descriptors-missing-input COMMAND penzene --descriptors ${CMAKE_BINARY_DIR}/nothing-here.mol)
-set_tests_properties(descriptors-missing-input PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "no such file .*nothing-here\\.mol")
-add_test(NAME descriptors-missing-svg COMMAND penzene --descriptors ${CMAKE_BINARY_DIR}/nothing-here.svg)
-set_tests_properties(descriptors-missing-svg PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "no such file .*nothing-here\\.svg")
 # A SMILES is one even where a folder has its name, and a reaction SMILES is a scheme.
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/folder-names/CCO)
 add_test(NAME render-smiles-folder COMMAND penzene --render CCO "CC>>CO" --out ${CMAKE_BINARY_DIR}/render-test/folder
          WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/folder-names)
 set_tests_properties(render-smiles-folder PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "structure\\.svg.*structure-2\\.svg")
-# ... and an output that can't be written says so, rather than blaming the structure.
-add_test(NAME render-bad-output COMMAND penzene --render CCO ${CMAKE_BINARY_DIR}/no-such-folder/x.svg)
-set_tests_properties(render-bad-output PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                     PASS_REGULAR_EXPRESSION "could not write .*no-such-folder")
 if(APPLE)  # Finder offers Penzene for .penz and the structure formats (#332)
     add_test(NAME bundle-document-types COMMAND plutil -extract CFBundleDocumentTypes xml1 -o - $<TARGET_BUNDLE_CONTENT_DIR:penzene>/Info.plist)
     set_tests_properties(bundle-document-types PROPERTIES PASS_REGULAR_EXPRESSION "io\\.github\\.jamesobrien2\\.penzene\\.document.*inchi.*cdxml")
@@ -260,7 +237,9 @@ add_test(NAME descriptors-peptide COMMAND penzene --descriptors Gly-Phe-Leu-Ser 
 set_tests_properties(descriptors-peptide PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen PASS_REGULAR_EXPRESSION "formula\nC20H30N4O6")
 add_test(NAME descriptors-peptide-caps COMMAND penzene --descriptors Ac-Gly-Phe-NH2 --peptide --columns formula)
 set_tests_properties(descriptors-peptide-caps PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen PASS_REGULAR_EXPRESSION "formula\nC13H17N3O3")
-target_compile_definitions(penzene_tests PRIVATE PENZENE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+# The tests run the app itself for its command line's exit codes.
+add_dependencies(penzene_tests penzene)
+target_compile_definitions(penzene_tests PRIVATE PENZENE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data" PENZENE_BINARY="$<TARGET_FILE:penzene>")
 endif()
 endif()
 
