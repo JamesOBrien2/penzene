@@ -462,6 +462,19 @@ static QSet<int> range(int from, int to) {
     return out;
 }
 
+// Fills the ring, or empties it: with no colour, or if `toggle` when it has this one already.
+static void setRingFill(Document& d, const std::vector<int>& ring, const QColor& color, bool toggle) {
+    const QSet<int> atoms(ring.begin(), ring.end());
+    auto it = std::find_if(d.fills.begin(), d.fills.end(), [&](const Fill& f) { return QSet<int>(f.atoms.begin(), f.atoms.end()) == atoms; });
+    if (it == d.fills.end()) {
+        if (color.isValid()) d.fills.push_back({ring, color});
+    } else if (!color.isValid() || (toggle && it->color == color)) {
+        d.fills.erase(it);
+    } else {
+        it->color = color;
+    }
+}
+
 // Positions only: labels, text and line widths keep their size. Arrows keep
 // their curve's shape (its bend scales with the drawing, and flips with a mirror).
 static void applyTransform(Document& d, const QSet<int>& atoms, const QSet<int>& arrows, const QSet<int>& texts,
@@ -545,7 +558,7 @@ static Document keepOnly(const Document& doc, const QSet<int>& atoms, const QSet
 }
 
 Document Canvas::selectedSubset() const {
-    if (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty()) return doc_;
+    if (!hasSelection()) return doc_;
     Document out = keepOnly(doc_, selectedAtoms_, selectedArrows_, selectedTexts_);
     out.page.clear();  // a selection exports as just the drawing; Delete keeps the page (#492)
     return out;
@@ -557,7 +570,7 @@ void Canvas::setHighlight(QSet<int> atoms) {
 }
 
 void Canvas::deleteSelection() {
-    if (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty()) return;
+    if (!hasSelection()) return;
     auto others = [](const QSet<int>& sel, size_t n) { return range(0, int(n)).subtract(sel); };
     Document next = keepOnly(doc_, others(selectedAtoms_, doc_.atoms.size()), others(selectedArrows_, doc_.arrows.size()),
                              others(selectedTexts_, doc_.texts.size()));
@@ -948,9 +961,7 @@ Arrow Canvas::draggedArrow() const {
         a = curvedArrow(pressPos_, curPos_, arrowKind_);
         a.dashed = arrowDashed_, a.crossed = arrowCrossed_, a.look = arrowLook_;
     } else {
-        QPointF v = curPos_ - pressPos_;
-        double deg = std::round(qRadiansToDegrees(std::atan2(v.y(), v.x())) / 15) * 15;
-        a.to = pressPos_ + dirAt(deg) * len(v);
+        a.to = pressPos_ + snapped(pressPos_, curPos_, 15) * len(curPos_ - pressPos_);
     }
     a.color = colour_;
     a.fill = shapeFilled_ ? fillColor_ : QColor();
@@ -1185,15 +1196,8 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
         } else if (drag_ == Drag::Rotate && shift_) {  // Shift: 15° steps from where it started
             ang = qDegreesToRadians(15 * std::round(qRadiansToDegrees(ang) / 15));
         }
-        for (QPointF* p : pts) {
-            if (drag_ == Drag::Move) {
-                *p += curPos_ - pressPos_;
-            } else {
-                QPointF r = *p - c;
-                *p = c + QPointF(r.x() * std::cos(ang) - r.y() * std::sin(ang),
-                                 r.x() * std::sin(ang) + r.y() * std::cos(ang));
-            }
-        }
+        for (QPointF* p : pts)
+            *p = drag_ == Drag::Move ? *p + curPos_ - pressPos_ : c + rotated(*p - c, qRadiansToDegrees(ang));
         followAnchors(beforeDrag_, next);
         followNumbers(beforeDrag_, next);
         doc_ = next;
@@ -1305,49 +1309,22 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
     const bool wedge = stereo == BondStereo::Wedge || stereo == BondStereo::Hash;
     const int order = wedge ? 1 : bondOrder_;
 
-    // A click that wobbled under the drag threshold moved things live; put them back.
-    if (click && (drag == Drag::Move || drag == Drag::Rotate || drag == Drag::Rotate3D || drag == Drag::Scale))
-        doc_ = beforeDrag_, refresh();
-    if (drag == Drag::Rotate3D) {
+    if (drag == Drag::Move || drag == Drag::Rotate || drag == Drag::Rotate3D || drag == Drag::Scale || drag == Drag::Reshape) {
         pose_.reset();
-        if (!click) {
-            Document turned = doc_;
-            doc_ = beforeDrag_;
-            commit(turned, tr("Rotate in 3D"));
-        }
-        return;
-    }
-    if (drag == Drag::Reshape) {
-        if (click) doc_ = beforeDrag_, refresh();
-        else {
-            Document reshaped = doc_;
-            doc_ = beforeDrag_;
-            commit(reshaped, tr("Reshape arrow"));
-        }
-        return;
-    }
-    if (drag == Drag::Scale) {
-        if (!click) {
-            Document scaled = doc_;
-            doc_ = beforeDrag_;
-            commit(scaled, scaleHandle_ % 2 == 0 ? tr("Scale") : tr("Stretch"));
-        }
-        return;
-    }
-    if (drag == Drag::Move || drag == Drag::Rotate) {
-        if (!click) {
-            Document moved = doc_;
-            doc_ = beforeDrag_;
-            // A moved atom dropped onto another one fuses with it, as in ChemDraw.
-            std::vector<std::pair<int, int>> fuse;
-            for (int i : selectedAtoms_)
-                if (int j = atomNear(moved, moved.atoms[i].pos, kMergeRadius, i); j >= 0 && !selectedAtoms_.contains(j) &&
-                    !isEtaPoint(moved.atoms[i]) && !isEtaPoint(moved.atoms[j]))
-                    fuse.push_back({j, i});
-            if (!fuse.empty()) selectedAtoms_.clear(), hoverAtom_ = hoverBond_ = -1;
-            mergeAtoms(moved, fuse);
-            commit(moved, !fuse.empty() ? tr("Merge") : drag == Drag::Move ? tr("Move") : tr("Rotate"));
-        }
+        Document moved = std::exchange(doc_, beforeDrag_);
+        if (click) return refresh();  // it wobbled under the drag threshold and moved things live: put them back
+        if (drag == Drag::Rotate3D) return commit(moved, tr("Rotate in 3D"));
+        if (drag == Drag::Reshape) return commit(moved, tr("Reshape arrow"));
+        if (drag == Drag::Scale) return commit(moved, scaleHandle_ % 2 == 0 ? tr("Scale") : tr("Stretch"));
+        // A moved atom dropped onto another one fuses with it, as in ChemDraw.
+        std::vector<std::pair<int, int>> fuse;
+        for (int i : selectedAtoms_)
+            if (int j = atomNear(moved, moved.atoms[i].pos, kMergeRadius, i); j >= 0 && !selectedAtoms_.contains(j) &&
+                !isEtaPoint(moved.atoms[i]) && !isEtaPoint(moved.atoms[j]))
+                fuse.push_back({j, i});
+        if (!fuse.empty()) selectedAtoms_.clear(), hoverAtom_ = hoverBond_ = -1;
+        mergeAtoms(moved, fuse);
+        commit(moved, !fuse.empty() ? tr("Merge") : drag == Drag::Move ? tr("Move") : tr("Rotate"));
         return;
     } else if (drag == Drag::Rubber) {
         QPainterPath r;
@@ -1458,15 +1435,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
                     bestArea = r.width() * r.height(), best = ring;
             }
             if (best.empty()) break;
-            auto same = [&](const ::Fill& f) {
-                return QSet<int>(f.atoms.begin(), f.atoms.end()) == QSet<int>(best.begin(), best.end());
-            };
-            auto it = std::find_if(next.fills.begin(), next.fills.end(), same);
-            if (it == next.fills.end() && fillColor_.isValid()) next.fills.push_back({best, fillColor_});
-            else if (it != next.fills.end()) {
-                if (!fillColor_.isValid() || it->color == fillColor_) next.fills.erase(it);
-                else it->color = fillColor_;
-            }
+            setRingFill(next, best, fillColor_, true);
             what = tr("Ring fill");
             break;
         }
@@ -1588,21 +1557,17 @@ void Canvas::flipSelection(bool horizontal) {
         all.atoms |= p.atoms, all.arrows |= p.arrows, all.texts |= p.texts;
     if (all.atoms.isEmpty() && all.arrows.isEmpty() && all.texts.isEmpty()) return;
     const QPointF c = bounds(doc_, all).center();
-    auto mirror = [&](QPointF q) {
-        return horizontal ? QPointF(2 * c.x() - q.x(), q.y()) : QPointF(q.x(), 2 * c.y() - q.y());
-    };
+    const QTransform mirror = QTransform::fromTranslate(-c.x(), -c.y()) * QTransform::fromScale(horizontal ? -1 : 1, horizontal ? 1 : -1) *
+                              QTransform::fromTranslate(c.x(), c.y());
     Document next = doc_;
-    edit::transformAtoms(next, {all.atoms.begin(), all.atoms.end()},
-                         QTransform::fromTranslate(-c.x(), -c.y())
-                         * QTransform::fromScale(horizontal ? -1 : 1, horizontal ? 1 : -1)
-                         * QTransform::fromTranslate(c.x(), c.y()));
+    edit::transformAtoms(next, {all.atoms.begin(), all.atoms.end()}, mirror);
     for (int i : all.arrows) {
         Arrow& a = next.arrows[i];
-        a.from = mirror(a.from), a.to = mirror(a.to), a.bend = -a.bend;
+        a.from = mirror.map(a.from), a.to = mirror.map(a.to), a.bend = -a.bend;
     }
     for (int i : all.texts) {  // text moves but reads the right way round
         const QRectF box = textPath(doc_.texts[i], documentStyle(doc_)).boundingRect();
-        next.texts[i].pos += mirror(box.center()) - box.center();
+        next.texts[i].pos += mirror.map(box.center()) - box.center();
     }
     commit(next, horizontal ? tr("Flip Horizontal") : tr("Flip Vertical"));
 }
@@ -1811,7 +1776,7 @@ void Canvas::rotate3D(double aboutX, double aboutY) {
 }
 
 void Canvas::rotateSelection(double degrees) {
-    if (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty()) return;
+    if (!hasSelection()) return;
     transformSelection(QTransform().rotate(degrees), tr("Rotate"));
 }
 
@@ -1836,7 +1801,7 @@ void Canvas::transformSelection(const QTransform& t, const QString& what) {
 QRectF Canvas::selectionBox() const { return boxAround(doc_, selectedAtoms_, selectedArrows_, selectedTexts_); }
 
 bool Canvas::inSelectedBox(QPointF p) const {
-    if (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty()) return false;
+    if (!hasSelection()) return false;
     for (const Piece& piece : pieces(doc_, selectedAtoms_, selectedArrows_, selectedTexts_))
         if (boxAround(doc_, piece.atoms, piece.arrows, piece.texts).contains(p)) return true;
     return false;
@@ -1876,12 +1841,7 @@ int Canvas::reshapeHandleAt(QPointF p) const {
 void Canvas::moveHotspot(QPointF dir, bool jump) {
     const auto& d = doc_;
     auto mid = [&](int b) { return (d.atoms[d.bonds[b].a].pos + d.atoms[d.bonds[b].b].pos) / 2; };
-    auto bondsOf = [&](int atom) {
-        std::vector<int> out;
-        for (int i = 0; i < int(d.bonds.size()); ++i)
-            if (d.bonds[i].a == atom || d.bonds[i].b == atom) out.push_back(i);
-        return out;
-    };
+    const auto bondsOf = d.bondsAt();
     if (hoverAtom_ >= 0) {
         QPointF p = d.atoms[hoverAtom_].pos;
         if (jump) {
@@ -1889,7 +1849,7 @@ void Canvas::moveHotspot(QPointF dir, bool jump) {
             int k = bestToward(int(nbs.size()), dir, 0.3, [&](int i) { return d.atoms[nbs[i]].pos - p; });
             if (k >= 0) hoverAtom_ = nbs[k];
         } else {
-            auto bs = bondsOf(hoverAtom_);
+            const auto& bs = bondsOf[hoverAtom_];
             int k = bestToward(int(bs.size()), dir, 0.3, [&](int i) { return mid(bs[i]) - p; });
             if (k >= 0) hoverBond_ = bs[k], hoverAtom_ = -1;
         }
@@ -1899,7 +1859,7 @@ void Canvas::moveHotspot(QPointF dir, bool jump) {
         if (jump) {
             std::vector<int> adj;
             for (int end : {b.a, b.b})
-                for (int bi : bondsOf(end))
+                for (int bi : bondsOf[end])
                     if (bi != hoverBond_) adj.push_back(bi);
             int k = bestToward(int(adj.size()), dir, 0.3, [&](int i) { return mid(adj[i]) - m; });
             if (k >= 0) hoverBond_ = adj[k];
@@ -1980,7 +1940,7 @@ void Canvas::expandAbbreviations() {
 // Ctrl+arrow), or just past the selection when there is no arrow that way.
 void Canvas::duplicateSelection(QPointF dir) {
     Document copy = selectedSubset();
-    if (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty()) return;
+    if (!hasSelection()) return;
     const QRectF box = documentBounds(copy);
     const QPointF c = box.center();
     const double half = std::abs(QPointF::dotProduct(QPointF(box.width(), box.height()) / 2, dir));
@@ -2055,13 +2015,7 @@ void Canvas::fillSelection() {
     }
     for (const auto& ring : chem::rings(doc_)) {
         if (!std::all_of(ring.begin(), ring.end(), [&](int i) { return selectedAtoms_.contains(i); })) continue;
-        const QSet<int> atoms(ring.begin(), ring.end());
-        auto it = std::find_if(next.fills.begin(), next.fills.end(), [&](const ::Fill& f) {
-            return QSet<int>(f.atoms.begin(), f.atoms.end()) == atoms;
-        });
-        if (!fillColor_.isValid()) { if (it != next.fills.end()) next.fills.erase(it); }
-        else if (it == next.fills.end()) next.fills.push_back({ring, fillColor_});
-        else it->color = fillColor_;
+        setRingFill(next, ring, fillColor_, false);
     }
     if (!(next == doc_)) commit(next, tr("Fill"));
 }
@@ -2151,7 +2105,7 @@ void Canvas::selectGroups() {
 
 void Canvas::groupSelection() {
     const auto ps = pieces(doc_, selectedAtoms_, selectedArrows_, selectedTexts_);
-    if (ps.size() < 2 || (selectedAtoms_.isEmpty() && selectedArrows_.isEmpty() && selectedTexts_.isEmpty())) return;
+    if (ps.size() < 2 || !hasSelection()) return;
     Document next = doc_;
     int id = 0;
     for (const auto& a : doc_.atoms) id = std::max(id, a.group + 1);
