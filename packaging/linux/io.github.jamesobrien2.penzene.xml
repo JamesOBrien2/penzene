@@ -5,4 +5,44 @@
     <sub-class-of type="application/json"/>
     <glob pattern="*.penz"/>
   </mime-type>
+  <!-- shared-mime-info has none of these; .rdf gives way to its RDF/XML. -->
+  <mime-type type="chemical/x-mdl-molfile">
+    <comment>MDL molfile</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.mol"/>
+  </mime-type>
+  <mime-type type="chemical/x-mdl-sdfile">
+    <comment>MDL SD file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.sdf"/>
+  </mime-type>
+  <mime-type type="chemical/x-mdl-rxnfile">
+    <comment>MDL reaction file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.rxn"/>
+  </mime-type>
+  <mime-type type="chemical/x-mdl-rdfile">
+    <comment>MDL RD file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.rdf" weight="40"/>
+  </mime-type>
+  <mime-type type="chemical/x-daylight-smiles">
+    <comment>SMILES file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.smi"/>
+  </mime-type>
+  <mime-type type="chemical/x-inchi">
+    <comment>InChI file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.inchi"/>
+  </mime-type>
+  <mime-type type="chemical/x-cdxml">
+    <comment>ChemDraw XML drawing</comment>
+    <sub-class-of type="application/xml"/>
+    <glob pattern="*.cdxml"/>
+  </mime-type>
+  <mime-type type="chemical/x-cdx">
+    <comment>ChemDraw drawing</comment>
+    <glob pattern="*.cdx"/>
+  </mime-type>
 </mime-info>

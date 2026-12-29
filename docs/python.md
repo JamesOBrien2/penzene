@@ -16,10 +16,10 @@ doc.save("aspirin.penz")         # open and keep editing in the app
 doc.formula, doc.mw               # ('C9H8O4', 180.16…)
 doc                               # renders inline in Jupyter
 
-# Build with hotkeys: from H2N-CH3, "42n152o" makes Ala-Ala
+# Build with hotkeys: from H2N-CH3, "52n142o" makes L-Ala-L-Ala
 m = pz.Document()
 n = m.add_atom("N"); c = m.add_atom("C", x=14.4); m.add_bond(n, c)
-m.hotkeys(c, "42n152o")
+m.hotkeys(c, "52n142o")
 
 # Correct an imported drawing in place
 d = pz.read("scheme.cdxml")
@@ -85,7 +85,7 @@ an unknown site or a fragment that doesn't parse is reported, not skipped silent
 From 1.0 the module follows [semantic versioning](https://semver.org):
 
 - **The public API is what `penzene.__all__` lists**: `Document`, `Atom`, `Bond`, `read`,
-  `from_smiles`, `from_json`, `drawing_styles` and `__version__`, with their methods and properties.
+  `from_smiles`, `from_json`, `combinations`, `write_library`, `drawing_styles` and `__version__`, with their methods and properties.
   Their argument names and order and their return types are stable too. Names that start with an
   underscore, such as `penzene._penzene`, can change in any release, as can `repr()` strings and the
   exact bytes of SVG and PNG output.

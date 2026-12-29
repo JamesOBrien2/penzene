@@ -20,7 +20,7 @@ as a grid, as Open does. The paths written are printed one per line.
 |---|---|
 | `--out DIR` | write into this folder (otherwise give one input and one output path) |
 | `--format svg\|png\|pdf` | with `--out` (default svg) |
-| `--drawing-style NAME` | `ACS 1996`, `JDP` or `RSC` |
+| `--drawing-style NAME` | `ACS 1996`, `JDP`, `RSC`, `Nature`, `Angewandte`, `SYNLETT/SYNTHESIS` or a style you saved |
 | `--clean` | lay each structure out afresh |
 | `--peptide` | read inputs that aren't files as peptide sequences: `GFLS` (lower case for D) or `Gly-Phe-Leu-Ser` (`H-`…`-OH` free ends, `Ac-`…`-NH2` caps and `D-` residues allowed; also for `--descriptors`) |
 | `--version`, `--help` | |

@@ -4668,7 +4668,7 @@ TEST_CASE("accessibility: every control is named, in the window, its closed flyo
     for (QAction* a : w.findChildren<QAction*>()) {
         const QString text = a->text();
         if (text.endsWith(u'…') && a->isEnabled() && !text.contains("Open") && !text.contains("Save") && !text.contains("Print") &&
-            !text.contains("Export") && !text.contains("Colour"))
+            !text.contains("Export") && !text.contains("Colour") && !text.contains("Updates"))  // which asks GitHub
             dialog(text, [a] { a->trigger(); });
     }
     dialog("atom properties", [&] { canvas->editAtomProperties(0); });

@@ -13,7 +13,7 @@ Test a recipe locally with rattler-build (a variants file gives what conda-forge
 normally supplies, e.g. `c_stdlib` on macOS):
 
 ```sh
-pixi exec rattler-build build -r packaging/conda-forge/recipe.yaml -c conda-forge -m variants.yaml
+pixi exec rattler-build build -r packaging/conda-forge/recipe.yaml -c conda-forge -m packaging/conda-forge/variants.yaml
 ```
 
 Code signing for the macOS and Windows release packages, the secrets it needs and the

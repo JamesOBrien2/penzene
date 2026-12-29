@@ -6,6 +6,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- `penzene --render` takes a reaction SMILES, reads a SMILES that is also a folder's name, and names an unreadable file once. A missing .svg, .png or .pdf is an error for `--descriptors` too.
+- Finder offers Penzene for .inchi files, and Linux desktops for .mol, .sdf, .rxn, .rdf, .cdxml, .cdx, .smi and .inchi. The AppImage has Penzene's own icon and file types.
+- Python's `combinations` and `write_library` have type annotations.
 - OEt, NMe2, NHBoc, SO3H, COOH, CH2OH, MgBr, CO and phosphines at the left of their bond are written from the other end (EtO, Me₂N), so that the bond meets the right atom.
 - PDFs keep the drawing's exact size, instead of snapping to a nearby paper size and cutting its edge off.
 - An aromatic circle in a ring drawn in perspective is tilted with it, and a metal's η bond to a fused ring always draws its circle.

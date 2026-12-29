@@ -12,10 +12,10 @@ doc.save("aspirin.penz")         # open and keep editing in the app
 doc.formula, doc.mw               # ('C9H8O4', 180.16…)
 doc                               # renders inline in Jupyter
 
-# Build with hotkeys: from H2N-CH3, "42n152o" makes Ala-Ala
+# Build with hotkeys: from H2N-CH3, "52n142o" makes L-Ala-L-Ala
 m = pz.Document()
 n = m.add_atom("N"); c = m.add_atom("C", x=14.4); m.add_bond(n, c)
-m.hotkeys(c, "42n152o")
+m.hotkeys(c, "52n142o")
 
 # Correct an imported drawing in place
 d = pz.read("scheme.cdxml")

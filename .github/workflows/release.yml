@@ -45,6 +45,7 @@ jobs:
           key: rdkit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/build-rdkit.sh', 'pixi.lock') }}
       - if: steps.rdkit.outputs.cache-hit != 'true'
         shell: bash
+        env: {MACOSX_DEPLOYMENT_TARGET: '11.0'}   # as in wheels.yml, which shares the cache
         run: pixi run bash cmake/build-rdkit.sh rdkit-prefix
       - run: pixi run build
       - name: Bundle
@@ -231,21 +232,15 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
-          cat > penzene.desktop <<'DESK'
-          [Desktop Entry]
-          Type=Application
-          Name=Penzene
-          Exec=penzene
-          Icon=penzene
-          Categories=Science;Chemistry;Education;
-          DESK
-          QT_QPA_PLATFORM=offscreen build/bin/penzene --render 'c1ccccc1' penzene.svg
+          id=io.github.jamesobrien2.penzene
+          cp resources/logo.svg $id.svg
+          install -Dm644 packaging/linux/$id.xml AppDir/usr/share/mime/packages/$id.xml
           env="$PWD/.pixi/envs/default"
           mkdir -p AppDir/usr/share/licenses/penzene
           cp LICENSE THIRD_PARTY_LICENSES.md AppDir/usr/share/licenses/penzene/
           QMAKE="$env/bin/qmake6" LD_LIBRARY_PATH="$PWD/rdkit-prefix/lib:$env/lib" \
             ./linuxdeploy-x86_64.AppImage --appdir AppDir -e build/bin/penzene \
-            -d penzene.desktop -i penzene.svg --plugin qt --output appimage \
+            -d packaging/linux/$id.desktop -i $id.svg --plugin qt --output appimage \
             -l "$env/lib/libstdc++.so.6" -l "$env/lib/libgcc_s.so.1"  # conda-built, newer than the host's
           mv Penzene*.AppImage penzene-linux-x86_64.AppImage
           test -d AppDir/usr/plugins/tls   # HTTPS for the PubChem lookups

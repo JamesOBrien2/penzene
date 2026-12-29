@@ -21,7 +21,7 @@ fail() {
 }
 
 rm -rf build/deploy && mkdir -p build/deploy && cp -R build/bin/penzene.app build/deploy/
-macdeployqt6 build/deploy/penzene.app -libpath="$CONDA_PREFIX/lib" 2>/dev/null || true
+macdeployqt6 build/deploy/penzene.app -libpath="$CONDA_PREFIX/lib"
 codesign --force --deep --sign - build/deploy/penzene.app
 
 # Copy next to the old app and swap by renaming, so a failure leaves the old one working.

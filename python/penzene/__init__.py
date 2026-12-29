@@ -7,6 +7,7 @@
 import itertools as _itertools
 import os as _os
 import re as _re
+from collections.abc import Iterable as _Iterable, Iterator as _Iterator, Mapping as _Mapping
 
 # A wheel bundles Qt's plugins next to this file; point Qt there before it loads.
 _plugins = _os.path.join(_os.path.dirname(__file__), "plugins")
@@ -19,7 +20,7 @@ __all__ = ["Atom", "Bond", "Document", "__version__", "combinations", "drawing_s
            "read", "write_library"]
 
 
-def combinations(sites):
+def combinations(sites: _Mapping[str | int, _Iterable[str]]) -> _Iterator[dict[str | int, str]]:
     """combinations(sites: dict[str, list[str]]) -> Iterator[dict[str, str]]
 
     Every assignment that takes one fragment for each site, from a list per site:
@@ -36,7 +37,7 @@ def _sdf_value(value):
     return "\n".join(" " + line if line.startswith("$$$$") else line for line in lines)
 
 
-def write_library(scaffold, assignments, path):
+def write_library(scaffold: Document, assignments: _Iterable[_Mapping[str | int, str]], path: str | _os.PathLike[str]) -> list[tuple[int, str]]:
     """write_library(scaffold: Document, assignments: Iterable[Mapping[str, str]], path: str) -> list[tuple[int, str]]
 
     An SDF file of the scaffold with its R sites filled in, one record per assignment, written as each is

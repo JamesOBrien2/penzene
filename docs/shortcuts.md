@@ -17,7 +17,7 @@ Help → Keyboard Shortcuts (F1).
 | O N F E Z | OMe, NO₂, CF₃, CO₂Me, N₃ | same | ✓ |
 | y, H, Q, M | Boc, Cbz, Fmoc, MgBr | same (Y also gives Boc) | ✓ |
 | x r | X, R | same (generic atoms, #156) | ✓ |
-| d | D (deuterium) | H: Penzene has no isotopes yet | ≈ |
+| d | D (deuterium) | same | ✓ |
 | ! | query atom `?` | none (no query atoms) | ✗ |
 | 0 1 | bond, cyclic / linear mode | same | ✓ |
 | 2 | carbonyl | same | ✓ |
@@ -64,7 +64,7 @@ Help → Keyboard Shortcuts (F1).
 | t | text | same | ✓ |
 | T | brackets | Structure → Brackets (no tool) | ≈ |
 | E | chemical symbols | Electrons and δ on the atom menu, `:` `*` keys | ≈ |
-| g G | TLC plate, orbitals | none (outside Penzene's scope) | ✗ |
+| g G | TLC plate, orbitals | no key: a TLC plate is in Templates, orbitals in Shapes | ✗ |
 
 ## Selection and moves (cheat sheet)
 

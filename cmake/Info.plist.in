@@ -55,6 +55,7 @@
 				<string>mol</string>
 				<string>sdf</string>
 				<string>smi</string>
+				<string>inchi</string>
 				<string>rxn</string>
 				<string>rdf</string>
 				<string>cdxml</string>
