@@ -6,6 +6,7 @@
 #include "Chem.h"
 #include "Jcamp.h"
 #include "Edit.h"
+#include "Geometry.h"
 #include "Online.h"
 #include "Templates.h"
 #include "Stoichiometry.h"
@@ -36,7 +37,6 @@
 #include <QFile>
 #include <QFileOpenEvent>
 #include <QLockFile>
-#include <QSaveFile>
 #include <QTabBar>
 #include <QUndoGroup>
 #include <QComboBox>
@@ -54,6 +54,7 @@
 #include <QFileInfo>
 #include <QInputDialog>
 #include <memory>
+#include <tuple>
 #include <QSet>
 #include <QWidgetAction>
 #include <QToolButton>
@@ -369,19 +370,16 @@ static QString uiStyle(const Theme& t) {
         QToolBar#tools { background: transparent; border: none; padding: 8px 4px; }
         QFrame#toolCard { background: %2; border: 1px solid %3; border-radius: 14px; }
         QFrame#toolDivider { background: %3; border: none; }
-        QToolBar#tools QToolButton { color: %4; background: transparent; border: none; border-radius: 8px; padding: 5px; }
-        QToolBar#tools QToolButton:hover, QToolBar#tools QToolButton:checked { background: %7; }
-        QToolBar#tools QToolButton:focus { border: 2px solid %6; }
-        QToolBar#tools QToolButton::menu-button { background: transparent; border: none; width: 10px; }
+        QToolBar#tools QToolButton, QFrame#toolFlyout QToolButton { color: %4; background: transparent; border: none; border-radius: 8px; padding: 5px; }
+        QToolBar#tools QToolButton:hover, QToolBar#tools QToolButton:checked,
+        QFrame#toolFlyout QToolButton:hover, QFrame#toolFlyout QToolButton:checked { background: %7; }
+        QToolBar#tools QToolButton:focus, QFrame#toolFlyout QToolButton:focus { border: 2px solid %6; }
+        QToolBar#tools QToolButton::menu-button, QFrame#toolFlyout QToolButton::menu-button { background: transparent; border: none; width: 10px; }
         QCheckBox::indicator { width: 14px; height: 14px; background: %2; border: 1px solid %5; border-radius: 4px; }
         QCheckBox::indicator:checked { background: %6; border-color: %6; }
         QToolBar#tools QToolButton#railButton { color: %5; font-size: 11px; padding: 6px 4px 4px; min-width: 50px; }
         QToolBar#tools QToolButton#railButton:checked { color: %6; background: %7; font-weight: 600; }
         QFrame#toolFlyout { background: %2; border: 1px solid %3; border-radius: 12px; }
-        QFrame#toolFlyout QToolButton { color: %4; background: transparent; border: none; border-radius: 8px; padding: 5px; }
-        QFrame#toolFlyout QToolButton:hover, QFrame#toolFlyout QToolButton:checked { background: %7; }
-        QFrame#toolFlyout QToolButton:focus { border: 2px solid %6; }
-        QFrame#toolFlyout QToolButton::menu-button { background: transparent; border: none; width: 10px; }
         QFrame#toolFlyout QToolButton#close { color: %5; font-size: 11px; padding: 2px 6px; border: none; }
         QLabel#flyoutTitle { color: %5; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
         QDockWidget#properties, QDockWidget#templates { background: %1; color: %4; border: none; }
@@ -667,22 +665,27 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     canvas_->viewport()->setAcceptDrops(false);  // so a dropped file reaches the window
     setWindowTitle(QString("Penzene ") + penzeneBuild);
     resize(1100, 750);
+    // A hidden dock holding one card; returns the card's layout.
+    auto panelDock = [this](QDockWidget*& dock, const QString& title, const QString& name, int margin = 12,
+                            Qt::DockWidgetArea area = Qt::RightDockWidgetArea) {
+        dock = new QDockWidget(title, this);
+        dock->setObjectName(name);
+        auto* card = new QFrame;
+        card->setObjectName("panelCard");
+        auto* layout = new QVBoxLayout(card);
+        layout->setContentsMargins(margin, margin, margin, margin);
+        dock->setWidget(card);
+        addDockWidget(area, dock);
+        dock->hide();
+        return layout;
+    };
     // Template library (built before the menus too); filled the first time it's shown.
-    templateDock_ = new QDockWidget(tr("Templates"), this);
-    templateDock_->setObjectName("templates");
     templates_ = new QTreeWidget;
     templates_->setHeaderHidden(true);
     templates_->setAccessibleName(tr("Templates"));
     templates_->setIconSize({56, 40});
     templates_->setContextMenuPolicy(Qt::CustomContextMenu);
-    auto* templateCard = new QFrame;
-    templateCard->setObjectName("panelCard");
-    auto* templateLayout = new QVBoxLayout(templateCard);
-    templateLayout->setContentsMargins(8, 8, 8, 8);
-    templateLayout->addWidget(templates_);
-    templateDock_->setWidget(templateCard);
-    addDockWidget(Qt::RightDockWidgetArea, templateDock_);
-    templateDock_->hide();
+    panelDock(templateDock_, tr("Templates"), "templates", 8)->addWidget(templates_);
     connect(templateDock_, &QDockWidget::visibilityChanged, this, [this](bool shown) {
         if (shown && !templates_->topLevelItemCount()) fillTemplates();
     });
@@ -702,12 +705,7 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
         menu.exec(templates_->viewport()->mapToGlobal(at));
     });
     // Properties panel (built before the menus, which offer its toggle): descriptors for the selection or everything.
-    profileDock_ = new QDockWidget(tr("Properties"), this);
-    profileDock_->setObjectName("properties");
-    auto* panel = new QFrame;
-    panel->setObjectName("panelCard");
-    auto* panelLayout = new QVBoxLayout(panel);
-    panelLayout->setContentsMargins(12, 12, 12, 12);
+    auto* panelLayout = panelDock(profileDock_, tr("Properties"), "properties");
     profile_ = new QLabel;
     profile_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     profile_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -716,20 +714,12 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     panelLayout->addWidget(profile_);
     panelLayout->addWidget(copyProfile);
     panelLayout->addStretch();
-    panel->setMinimumWidth(300);  // room for the values beside their names
-    profileDock_->setWidget(panel);
-    addDockWidget(Qt::RightDockWidgetArea, profileDock_);
-    profileDock_->hide();
+    profileDock_->widget()->setMinimumWidth(300);  // room for the values beside their names
     connect(profileDock_, &QDockWidget::visibilityChanged, this, &MainWindow::updateProfile);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateProfile);
     connect(canvas_, &Canvas::selectionChanged, this, &MainWindow::updateProfile);
     // Mass Spec panel, beside Properties: the isotope pattern of the selection or everything.
-    massDock_ = new QDockWidget(tr("Mass Spec"), this);
-    massDock_->setObjectName("massSpec");
-    auto* massCard = new QFrame;
-    massCard->setObjectName("panelCard");
-    auto* massLayout = new QVBoxLayout(massCard);
-    massLayout->setContentsMargins(12, 12, 12, 12);
+    auto* massLayout = panelDock(massDock_, tr("Mass Spec"), "massSpec");
     ion_ = new QComboBox;
     ion_->addItems({"[M]⁺•", "[M+H]⁺", "[M+Na]⁺", "[M−H]⁻"});
     ion_->setCurrentIndex(1);
@@ -763,21 +753,13 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     massButtons->addWidget(copyHrms);
     massButtons->addWidget(exportPattern);
     massLayout->addLayout(massButtons);
-    massCard->setMinimumWidth(300);
-    massDock_->setWidget(massCard);
-    addDockWidget(Qt::RightDockWidgetArea, massDock_);
-    massDock_->hide();
+    massDock_->widget()->setMinimumWidth(300);
     connect(massDock_, &QDockWidget::visibilityChanged, this, &MainWindow::updateMassSpec);
     connect(ion_, &QComboBox::currentIndexChanged, this, &MainWindow::updateMassSpec);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateMassSpec);
     connect(canvas_, &Canvas::selectionChanged, this, &MainWindow::updateMassSpec);
     // NMR panel (#444): the predicted spectrum of the selection or everything.
-    nmrDock_ = new QDockWidget(tr("NMR"), this);
-    nmrDock_->setObjectName("nmr");
-    auto* nmrCard = new QFrame;
-    nmrCard->setObjectName("panelCard");
-    auto* nmrLayout = new QVBoxLayout(nmrCard);
-    nmrLayout->setContentsMargins(12, 12, 12, 12);
+    auto* nmrLayout = panelDock(nmrDock_, tr("NMR"), "nmr");
     nucleus_ = new QComboBox;
     nucleus_->addItems({"¹³C", "¹H"});
     nucleus_->setAccessibleName(tr("Nucleus"));
@@ -822,10 +804,7 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     });
     nmrLayout->addWidget(copyNmr);
     nmrLayout->addWidget(notice);
-    nmrCard->setMinimumWidth(300);
-    nmrDock_->setWidget(nmrCard);
-    addDockWidget(Qt::RightDockWidgetArea, nmrDock_);
-    nmrDock_->hide();
+    nmrDock_->widget()->setMinimumWidth(300);
     connect(nmrDock_, &QDockWidget::visibilityChanged, this, &MainWindow::updateNmr);
     connect(nucleus_, &QComboBox::currentIndexChanged, this, &MainWindow::updateNmr);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateNmr);
@@ -835,17 +814,8 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
         const auto k = std::find_if(s.begin(), s.end(), [&](const chem::NmrStick& k) { return std::count(k.atoms.begin(), k.atoms.end(), atom); });
         if (nmrDock_->isVisible()) nmr_->setCurrent(k == s.end() ? -1 : int(k - s.begin()));
     });
-    stoichiometryDock_ = new QDockWidget(tr("Stoichiometry"), this);
-    stoichiometryDock_->setObjectName("stoichiometry");
     stoichiometry_ = new StoichiometryPanel;
-    auto* stoichiometryCard = new QFrame;
-    stoichiometryCard->setObjectName("panelCard");
-    auto* stoichiometryLayout = new QVBoxLayout(stoichiometryCard);
-    stoichiometryLayout->setContentsMargins(0, 0, 0, 0);
-    stoichiometryLayout->addWidget(stoichiometry_);
-    stoichiometryDock_->setWidget(stoichiometryCard);
-    addDockWidget(Qt::BottomDockWidgetArea, stoichiometryDock_);
-    stoichiometryDock_->hide();
+    panelDock(stoichiometryDock_, tr("Stoichiometry"), "stoichiometry", 0, Qt::BottomDockWidgetArea)->addWidget(stoichiometry_);
     connect(stoichiometryDock_, &QDockWidget::visibilityChanged, this, &MainWindow::updateStoichiometry);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateStoichiometry);
     buildTools();
@@ -1276,9 +1246,7 @@ void MainWindow::deletePage(int i) {
 
 // Cut from this page, pasted on that one: an undo step on each.
 void MainWindow::moveSelectionToPage(int i) {
-    if (i == page_ || (canvas_->selection().isEmpty() && canvas_->selectedArrows().isEmpty() &&
-                       canvas_->selectedTexts().isEmpty()))
-        return;
+    if (i == page_ || !canvas_->hasSelection()) return;
     const Document part = canvas_->selectedSubset();
     canvas_->deleteSelection();
     showPage(i);
@@ -1345,8 +1313,7 @@ void MainWindow::autosave() {
     QDir().mkpath(QFileInfo(autosavePath()).path());
     static QLockFile lock(autosavePath() + ".lock");  // released when this process exits, or goes stale if it crashes
     lock.tryLock(0);
-    QSaveFile f(autosavePath());  // a crash mid-write keeps the previous autosave
-    if (f.open(QIODevice::WriteOnly)) f.write(sheetsToJson(sheets())), f.commit();
+    writeWhole(autosavePath(), sheetsToJson(sheets()));  // a crash mid-write keeps the previous autosave
 }
 
 // Autosaves left by Penzenes that are no longer running, newest first; the
@@ -1428,10 +1395,7 @@ bool MainWindow::saveTo(const QString& path, bool v3000) {
                                  .arg(ext));
         return false;
     }
-    // Written aside and swapped in, so a failed save never truncates the file already there.
-    QSaveFile f(path);
-    f.setDirectWriteFallback(true);  // a writable file in a read-only folder (sandbox portals)
-    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
+    if (!writeWhole(path, data)) {
         QMessageBox::warning(this, tr("Save"), tr("Cannot write %1").arg(path));
         return false;
     }
@@ -2041,10 +2005,8 @@ static Document chainDoc(std::vector<QPointF> pts, int order = 1, BondStereo ste
 
 static Document ringDoc(int n, bool aromatic) {
     Document d;
-    const double r = kBondLength / (2 * std::sin(M_PI / n));
-    const double turn = n % 4 == 0 ? M_PI / n : 0;  // squares sit flat, not as diamonds
-    for (int k = 0; k < n; ++k)
-        d.addAtom(r * QPointF(std::sin(2 * M_PI * k / n + turn), -std::cos(2 * M_PI * k / n + turn)));
+    const double turn = n % 4 == 0 ? 180.0 / n : 0;  // squares sit flat, not as diamonds
+    for (QPointF p : edit::polygon({}, rotated(QPointF(0, -edit::circumradius(n)), turn), n)) d.addAtom(p);
     for (int k = 0; k < n; ++k) d.bonds.push_back({k, (k + 1) % n, aromatic && k % 2 == 0 ? 2 : 1});
     return d;
 }
@@ -2441,6 +2403,18 @@ void MainWindow::buildTools() {
         g.flyout->raise();
         g.flyout->show();
     };
+    auto railButton = [&](QAction* action, const QString& name) {
+        auto* b = new QToolButton;
+        pressable(b);
+        b->setObjectName("railButton");
+        b->setDefaultAction(action);
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setIconSize({24, 24});
+        b->setFocusPolicy(Qt::StrongFocus);
+        b->setAccessibleName(name);
+        rail->addWidget(b);
+        return b;
+    };
     FlyoutFrame* frame = nullptr;  // the current group's flyout
     QWidget* palette = nullptr;
     auto startGroup = [&](const QString& name, const IconMaker& icon) {
@@ -2479,17 +2453,8 @@ void MainWindow::buildTools() {
         railAction->setCheckable(true);
         railGroup->addAction(railAction);
         icons_.push_back({railAction, icon});
-        auto* b = new QToolButton;
-        pressable(b);
-        b->setObjectName("railButton");
-        b->setDefaultAction(railAction);
-        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        b->setIconSize({24, 24});
-        b->setFocusPolicy(Qt::StrongFocus);
-        b->setAccessibleName(name);
-        rail->addWidget(b);
         const int index = int(groups->size());
-        groups->push_back({b, fly, frame->grid});
+        groups->push_back({railButton(railAction, name), fly, frame->grid});
         connect(railAction, &QAction::triggered, this, [groups, index, showFlyout] {
             (*groups)[index].railButton->defaultAction()->setChecked(true);
             if (auto* last = (*groups)[index].last) last->trigger();
@@ -2576,10 +2541,9 @@ void MainWindow::buildTools() {
     add(eraser, tr("Eraser (click an atom, bond, arrow or text)"), tool(T::Erase));
     // Colour tool: paints atoms, bonds, arrows and text. Clicking the swatch opens the
     // colours (CPK first); picking one chooses the tool.
-    auto colour = std::make_shared<QColor>(canvas_->colour());
-    const IconMaker colourIcon = paintedIcon([colour](QPainter& p, QColor ink) {
+    const IconMaker colourIcon = paintedIcon([this](QPainter& p, QColor ink) {
         p.setPen(QPen(ink, 1));
-        p.setBrush(colour->isValid() ? *colour : ink);
+        p.setBrush(canvas_->colour().isValid() ? canvas_->colour() : ink);
         p.drawRoundedRect(QRectF(5, 5, 14, 14), 3, 3);
     });
     auto* colourTool = add(colourIcon, tr("Colour: click the swatch to pick a colour, then click atoms, bonds, arrows "
@@ -2597,18 +2561,13 @@ void MainWindow::buildTools() {
                                    QColor(0x90, 0x90, 0x90), QColor(0xFF, 0xB5, 0xB5)},
                                   [this] { return canvas_->colour(); },
                                   [=, this](QColor c) {
-                                      *colour = c;
                                       canvas_->setColour(c);
                                       colourTool->trigger();  // the rail marks its group too
-                                      colourTool->setIcon(colourIcon());
                                   },
                                   {tr("Carbon"), tr("Nitrogen"), tr("Oxygen"), tr("Sulfur"), tr("Phosphorus"),
                                    tr("Fluorine"), tr("Chlorine"), tr("Bromine"), tr("Iodine"), tr("Iron"),
                                    tr("Carbon (grey)"), tr("Boron")}, tr("Automatic")));
-            connect(canvas_, &Canvas::formattingChanged, colourTool, [=, this] {
-                *colour = canvas_->colour();
-                colourTool->setIcon(colourIcon());
-            });
+            connect(canvas_, &Canvas::formattingChanged, colourTool, [=] { colourTool->setIcon(colourIcon()); });
         }
     const QPointF bondPts[] = {{0, 0}, {0.87, -0.5}};
     auto bondIcon = [&](int order, BondStereo st = BondStereo::None) {
@@ -2655,10 +2614,9 @@ void MainWindow::buildTools() {
         add(docIcon(ringDoc(n, false)), tr("%1-membered ring: click empty space, an atom (spiro/attached) or a bond (fused); drag to orient it at 15° steps, Ctrl to size it").arg(n),
             ring(n, false));
     // Ring fill: the icon shows the current fill colour; the arrow picks it.
-    auto fill = std::make_shared<QColor>(canvas_->fillColor());
-    const IconMaker fillIcon = [fill] {
+    const IconMaker fillIcon = [this] {
         Document filled = ringDoc(6, false);
-        if (fill->isValid()) filled.fills.push_back({{0, 1, 2, 3, 4, 5}, *fill});
+        if (canvas_->fillColor().isValid()) filled.fills.push_back({{0, 1, 2, 3, 4, 5}, canvas_->fillColor()});
         return docIcon(filled)();
     };
     auto* fillTool = add(fillIcon, tr("Ring fill: click inside a ring to shade it (again to clear); pick the colour from the arrow"),
@@ -2672,17 +2630,12 @@ void MainWindow::buildTools() {
                                    QColor(232, 218, 250), QColor(255, 222, 240), QColor(220, 220, 220), QColor(255, 250, 200)},
                                   [this] { return canvas_->fillColor(); },
                                   [=, this](QColor c) {
-                                      *fill = c;
                                       canvas_->setFillColor(c);
                                       fillTool->trigger();
-                                      fillTool->setIcon(fillIcon());
                                   },
                                   {tr("Blue"), tr("Rose"), tr("Green"), tr("Amber"), tr("Lavender"), tr("Pink"),
                                    tr("Grey"), tr("Yellow")}, tr("None")));
-            connect(canvas_, &Canvas::formattingChanged, fillTool, [=, this] {
-                *fill = canvas_->fillColor();
-                fillTool->setIcon(fillIcon());
-            });
+            connect(canvas_, &Canvas::formattingChanged, fillTool, [=] { fillTool->setIcon(fillIcon()); });
         }
 
 
@@ -2797,15 +2750,7 @@ void MainWindow::buildTools() {
     library->setIcon(libraryIcon());
     icons_.push_back({library, libraryIcon});
     rail->addSpacing(8);
-    auto* libraryButton = new QToolButton;
-    pressable(libraryButton);
-    libraryButton->setObjectName("railButton");
-    libraryButton->setDefaultAction(library);
-    libraryButton->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    libraryButton->setIconSize({24, 24});
-    libraryButton->setFocusPolicy(Qt::StrongFocus);
-    libraryButton->setAccessibleName(tr("Templates"));
-    rail->addWidget(libraryButton);
+    railButton(library, tr("Templates"));
     connect(library, &QAction::triggered, templateDock_, &QDockWidget::setVisible);
     connect(templateDock_, &QDockWidget::visibilityChanged, library, [library](bool shown) { library->setChecked(shown); });
     (*groups)[1].railButton->defaultAction()->setChecked(true);  // the single bond, chosen at start
@@ -3224,58 +3169,29 @@ void MainWindow::buildMenus() {
     });
     carbonGroup->actions().first()->setChecked(true);
     format->addSeparator();
-    // Stereo labels belong to the document (saved, and in exports), so toggling is an edit.
-    auto* stereo = format->addAction(tr("S&tereo Labels"));
-    stereo->setCheckable(true);
-    connect(stereo, &QAction::toggled, this, [this](bool on) {
-        if (canvas_->document().showStereo == on) return;
-        Document next = canvas_->document();
-        next.showStereo = on;
-        canvas_->commit(next, on ? tr("Show Stereo Labels") : tr("Hide Stereo Labels"));
-    });
-    connect(canvas_, &Canvas::documentChanged, stereo, [this, stereo] {
-        QSignalBlocker quiet(stereo);
-        stereo->setChecked(canvas_->document().showStereo);
-    });
-    auto* numbers = format->addAction(tr("Atom &Numbers"));
-    numbers->setCheckable(true);
-    numbers->setStatusTip(tr("Number every atom; ' on an atom sets its reaction map number"));
-    connect(numbers, &QAction::toggled, this, [this](bool on) {
-        if (canvas_->document().showAtomNumbers == on) return;
-        Document next = canvas_->document();
-        next.showAtomNumbers = on;
-        canvas_->commit(next, on ? tr("Show atom numbers") : tr("Hide atom numbers"));
-    });
-    connect(canvas_, &Canvas::documentChanged, numbers, [this, numbers] {
-        QSignalBlocker quiet(numbers);
-        numbers->setChecked(canvas_->document().showAtomNumbers);
-    });
-    auto* shifts = format->addAction(tr("Predicted N&MR Shifts"));
-    shifts->setCheckable(true);
-    shifts->setStatusTip(tr("13C and 1H shifts beside each atom, looked up in nmrshiftdb2 by HOSE code"));
-    connect(shifts, &QAction::toggled, this, [this](bool on) {
-        if (canvas_->document().showShifts == on) return;
-        Document next = canvas_->document();
-        next.showShifts = on;
-        canvas_->commit(next, on ? tr("Show predicted NMR shifts") : tr("Hide predicted NMR shifts"));
-    });
-    connect(canvas_, &Canvas::documentChanged, shifts, [this, shifts] {
-        QSignalBlocker quiet(shifts);
-        shifts->setChecked(canvas_->document().showShifts);
-    });
-    auto* circles = format->addAction(tr("&Aromatic Circles"));
-    circles->setCheckable(true);
-    connect(circles, &QAction::toggled, this, [this](bool on) {
-        if (canvas_->document().aromaticCircles == on) return;
-        Document next = canvas_->document();
-        next.aromaticCircles = on;
-        next.aromaticCircleOverrides.clear();
-        canvas_->commit(next, on ? tr("Aromatic circles") : tr("Kekulé rings"));
-    });
-    connect(canvas_, &Canvas::documentChanged, circles, [this, circles] {
-        QSignalBlocker quiet(circles);
-        circles->setChecked(canvas_->document().aromaticCircles);
-    });
+    // These belong to the document (saved, and in exports), so toggling is an edit.
+    auto toggle = [this, format](const QString& text, bool Document::*field, const QString& onText, const QString& offText) {
+        auto* action = format->addAction(text);
+        action->setCheckable(true);
+        connect(action, &QAction::toggled, this, [=, this](bool on) {
+            if (canvas_->document().*field == on) return;
+            Document next = canvas_->document();
+            next.*field = on;
+            if (field == &Document::aromaticCircles) next.aromaticCircleOverrides.clear();
+            canvas_->commit(next, on ? onText : offText);
+        });
+        connect(canvas_, &Canvas::documentChanged, action, [=, this] {
+            QSignalBlocker quiet(action);
+            action->setChecked(canvas_->document().*field);
+        });
+        return action;
+    };
+    toggle(tr("S&tereo Labels"), &Document::showStereo, tr("Show Stereo Labels"), tr("Hide Stereo Labels"));
+    toggle(tr("Atom &Numbers"), &Document::showAtomNumbers, tr("Show atom numbers"), tr("Hide atom numbers"))
+        ->setStatusTip(tr("Number every atom; ' on an atom sets its reaction map number"));
+    toggle(tr("Predicted N&MR Shifts"), &Document::showShifts, tr("Show predicted NMR shifts"), tr("Hide predicted NMR shifts"))
+        ->setStatusTip(tr("13C and 1H shifts beside each atom, looked up in nmrshiftdb2 by HOSE code"));
+    toggle(tr("&Aromatic Circles"), &Document::aromaticCircles, tr("Aromatic circles"), tr("Kekulé rings"));
     auto* selectedCircles = format->addAction(tr("Circles in Selected &Rings"));
     selectedCircles->setStatusTip(tr("Turn aromatic circles on or off in the rings whose atoms are all selected"));
     connect(selectedCircles, &QAction::triggered, this, [this] {
@@ -3337,23 +3253,17 @@ void MainWindow::buildMenus() {
         QSettings().remove("toolLayout");
     })->setStatusTip(tr("Close the tool flyouts and put them back at their usual size and place"));
     view->addSeparator();
-    auto* templatesToggle = templateDock_->toggleViewAction();
-    templatesToggle->setText(tr("&Templates"));
-    templatesToggle->setShortcut(QKeySequence(tr("Ctrl+Shift+T")));
-    view->addAction(templatesToggle);
-    auto* panelToggle = profileDock_->toggleViewAction();
-    panelToggle->setText(tr("&Properties Panel"));
-    panelToggle->setShortcut(QKeySequence(tr("Ctrl+I")));
-    view->addAction(panelToggle);
-    auto* massToggle = massDock_->toggleViewAction();
-    massToggle->setText(tr("&Mass Spec Panel"));
-    view->addAction(massToggle);
-    auto* nmrToggle = nmrDock_->toggleViewAction();
-    nmrToggle->setText(tr("&NMR Panel"));
-    view->addAction(nmrToggle);
-    auto* stoichiometryToggle = stoichiometryDock_->toggleViewAction();
-    stoichiometryToggle->setText(tr("&Stoichiometry"));
-    view->addAction(stoichiometryToggle);
+    const std::tuple<QDockWidget*, QString, QString> panels[] = {{templateDock_, tr("&Templates"), tr("Ctrl+Shift+T")},
+                                                                 {profileDock_, tr("&Properties Panel"), tr("Ctrl+I")},
+                                                                 {massDock_, tr("&Mass Spec Panel"), {}},
+                                                                 {nmrDock_, tr("&NMR Panel"), {}},
+                                                                 {stoichiometryDock_, tr("&Stoichiometry"), {}}};
+    for (const auto& [dock, text, shortcut] : panels) {
+        auto* show = dock->toggleViewAction();
+        show->setText(text);
+        show->setShortcut(QKeySequence(shortcut));
+        view->addAction(show);
+    }
     view->addSeparator();
     themeMenu_ = view->addMenu(tr("T&heme"));
     themeGroup_ = new QActionGroup(this);
