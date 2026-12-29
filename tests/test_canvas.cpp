@@ -2691,6 +2691,21 @@ TEST_CASE("exported SVG and PNG reopen as the editable drawing (#100)") {
     CHECK(w.findChild<Canvas*>()->document().atoms.size() == doc.atoms.size());
 }
 
+TEST_CASE("a molfile with a blank title pastes as text") {
+    App app;
+    MainWindow w;
+    auto* canvas = w.findChild<Canvas*>();
+    const QString mol = QString::fromStdString(chem::toMolBlock(*chem::fromSmiles("CCO")));
+    REQUIRE(mol.startsWith('\n'));
+    for (const QString& text : {mol, "\n\n" + mol.trimmed().prepend("ethanol\n")}) {
+        QApplication::clipboard()->setText(text);
+        canvas->setDocumentSilently(Document{});
+        for (auto* a : w.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence::Paste) a->trigger();
+        CHECK(canvas->document().atoms.size() == 3);
+    }
+}
+
 TEST_CASE("a PNG's drawing is read without decoding its pixels") {
     App app;
     Document doc = *chem::fromSmiles("CC(=O)Oc1ccccc1C(=O)O");

@@ -1781,7 +1781,7 @@ std::vector<Record> readRecords(const QString& path) {
     const QStringList parts = ext == "sdf" ? text.split("$$$$") : text.split('\n');
     for (const QString& raw : parts) {
         const QString part = ext == "sdf" ? raw : raw.trimmed();
-        if (part.trimmed().isEmpty() || part.startsWith('#')) continue;
+        if (part.trimmed().isEmpty() || (ext != "sdf" && part.startsWith('#'))) continue;
         const QString n = QString("%1-%2").arg(base).arg(out.size() + 1);
         if (ext == "sdf") {
             // The newline after "$$$$"; the first record's leading newline is its empty title (#317).
@@ -1789,6 +1789,13 @@ std::vector<Record> readRecords(const QString& path) {
             const QString title = block.section('\n', 0, 0).trimmed();  // the molfile's name line
             out.push_back({title.isEmpty() ? n : title, fromMolBlock(block.toStdString())});
         } else {
+            // SMILES, perhaps a CXSMILES extension (|&1:1|), then the name.
+            static const QRegularExpression extended("^(\\S+\\s+\\|[^|]*\\|)(?:\\s+(.*))?$");
+            if (const auto cx = extended.match(part); ext == "smi" && cx.hasMatch() && !isReactionSmiles(cx.captured(1).section(' ', 0, 0).toStdString())) {
+                const QString name = cx.captured(2).section(QRegularExpression("\\s+"), 0, 0);
+                out.push_back({name.isEmpty() ? n : name, fromSmiles(cx.captured(1).toStdString())});
+                continue;
+            }
             const QStringList cols = part.split(QRegularExpression("\\s+"));
             if (out.empty() && cols[0].compare("SMILES", Qt::CaseInsensitive) == 0) continue;  // a header row (#329)
             const std::string first = cols[0].toStdString();
@@ -1945,7 +1952,7 @@ std::string toReactionSmiles(const Reaction& r) {
 std::string toRxn(const Reaction& r) {
     RDKit::ChemicalReaction rxn;
     bool v3000 = false;
-    for (const auto* side : {&r.reactants, &r.products})
+    for (const auto* side : {&r.reactants, &r.agents, &r.products})
         for (const auto& doc : *side) {
             auto mol = toRDKit(doc);
             perceive(*mol, false);
@@ -1954,9 +1961,10 @@ std::string toRxn(const Reaction& r) {
             v3000 |= RDKit::MolToMolBlock(*mol).find("V3000") != std::string::npos;
             RDKit::ROMOL_SPTR part(mol.release());
             if (side == &r.reactants) rxn.addReactantTemplate(part);
+            else if (side == &r.agents) rxn.addAgentTemplate(part);
             else rxn.addProductTemplate(part);
         }
-    return v3000 ? RDKit::ChemicalReactionToV3KRxnBlock(rxn) : RDKit::ChemicalReactionToRxnBlock(rxn);
+    return v3000 ? RDKit::ChemicalReactionToV3KRxnBlock(rxn, true) : RDKit::ChemicalReactionToRxnBlock(rxn, true);
 }
 
 std::string toRdf(const std::vector<Reaction>& steps) {
@@ -2045,14 +2053,14 @@ static std::optional<Reaction> readRxn(const QString& s) {
         std::unique_ptr<RDKit::ChemicalReaction> rxn(RDKit::RxnBlockToChemicalReaction(s.toStdString()));
         if (!rxn || (rxn->getReactants().empty() && rxn->getProducts().empty())) return std::nullopt;
         Reaction r;
-        for (const auto* side : {&rxn->getReactants(), &rxn->getProducts()})
+        for (const auto* side : {&rxn->getReactants(), &rxn->getAgents(), &rxn->getProducts()})
             for (const auto& part : *side) {
                 RWMol mol(*part);
                 if (!mol.getNumAtoms() || !mol.getNumConformers()) return std::nullopt;
                 coordinate(mol);
                 perceive(mol, false);
                 RDKit::Chirality::reapplyMolBlockWedging(mol);
-                (side == &rxn->getReactants() ? r.reactants : r.products).push_back(fromRDKit(mol));
+                (side == &rxn->getReactants() ? r.reactants : side == &rxn->getAgents() ? r.agents : r.products).push_back(fromRDKit(mol));
             }
         return r;
     } catch (...) {
