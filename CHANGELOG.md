@@ -6,6 +6,13 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- OEt, NMe2, NHBoc, SO3H, COOH, CH2OH, MgBr, CO and phosphines at the left of their bond are written from the other end (EtO, Me₂N), so that the bond meets the right atom.
+- PDFs keep the drawing's exact size, instead of snapping to a nearby paper size and cutting its edge off.
+- An aromatic circle in a ring drawn in perspective is tilted with it, and a metal's η bond to a fused ring always draws its circle.
+- `M^-1` in a text raises the 1 as well as the minus.
+- The page Penzene starts with has the drawing style set in Preferences for new documents.
+- Double-clicking a template inserts it once, not twice.
+- On Windows, a file whose name has letters of another script opens on a double-click.
 - The second of two quick clicks counts with the drawing tools: Charge gives +2, and a single bond becomes triple.
 - A compound number or a TLC spot's Rf typed over with one that is put back no longer vanishes from the canvas.
 - Double-clicking a variable attachment, or pressing Space on it, selects its ring too.

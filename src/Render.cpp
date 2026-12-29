@@ -194,6 +194,9 @@ static QString reversedLabel(const QString& s) {
         {"OMe", "MeO"}, {"CO2Me", "MeO2C"}, {"CO2Et", "EtO2C"}, {"CO2H", "HO2C"}, {"NO2", "O2N"},
         {"CF3", "F3C"}, {"OAc", "AcO"},     {"CHO", "OHC"},     {"SO2Me", "MeO2S"}, {"OTf", "TfO"},
         {"OTs", "TsO"}, {"OTBS", "TBSO"},   {"CN", "NC"},       {"Bpin", "pinB"},
+        {"OEt", "EtO"}, {"NMe2", "Me2N"},   {"NHBoc", "BocHN"}, {"SO3H", "HO3S"}, {"COOH", "HOOC"},
+        {"CH2OH", "HOH2C"}, {"MgBr", "BrMg"}, {"CO", "OC"},     {"PPh3", "Ph3P"}, {"PCy3", "Cy3P"},
+        {"PMe3", "Me3P"},
     };
     return r.value(s, s);
 }
@@ -422,6 +425,20 @@ static std::optional<TiltedRing> tiltedRing(const Document& doc, const std::vect
 }
 
 constexpr double kCircle = 0.62;  // an aromatic circle, as a fraction of the ring's inner radius
+// The circle inside the regular ring, tilted as the ring is: u and v are where its two axes go.
+static QPainterPath ringCircle(const Document& doc, const std::vector<int>& ring) {
+    const int n = int(ring.size());
+    const double step = 2 * std::numbers::pi / n, inner = kCircle * std::cos(step / 2);
+    QPointF centre, u, v;
+    for (int k = 0; k < n; ++k) {
+        const QPointF p = doc.atoms[ring[k]].pos;
+        centre += p / n, u += p * std::cos(k * step) * 2 / n, v += p * std::sin(k * step) * 2 / n;
+    }
+    QPainterPath circle;
+    circle.addEllipse(QPointF(), inner, inner);
+    return QTransform(u.x(), u.y(), v.x(), v.y(), centre.x(), centre.y()).map(circle);
+}
+
 // How a π system held by a metal is drawn (IUPAC 2008, GR-1.7.2): an allyl or other odd run, and a whole ring,
 // as single bonds with a curve along them, since no one pattern of double bonds describes it. Evens (an alkene,
 // a diene) keep their double bonds, as does a run whose bonds have a style of their own (partial, dashed).
@@ -494,22 +511,21 @@ static std::optional<EtaCurve> etaCurve(const Document& doc, const Atom& point, 
         out.end = out.path.pointAtPercent(0.5);
         return out;
     }
-    const auto first = std::find_if(at[held[0]].begin(), at[held[0]].end(),
-                                    [&](int k) { return inside(held, doc.bonds[k].a) && inside(held, doc.bonds[k].b); });
-    if (first == at[held[0]].end()) return std::nullopt;
-    const auto ring = smallestRing(doc, doc.bonds[*first], at);
+    std::vector<int> ring;  // the one they are all in: a bond where two rings join may give the other
+    for (int k : at[held[0]]) {
+        if (!inside(held, doc.bonds[k].a) || !inside(held, doc.bonds[k].b)) continue;
+        ring = smallestRing(doc, doc.bonds[k], at);
+        if (std::all_of(held.begin(), held.end(), [&](int i) { return inside(ring, i); })) break;
+        ring.clear();
+    }
     const int n = int(ring.size());
-    if (!std::all_of(held.begin(), held.end(), [&](int i) { return inside(ring, i); }) || (m < n && m % 2 == 0)) return std::nullopt;
+    if (ring.empty() || (m < n && m % 2 == 0)) return std::nullopt;
     const auto bonds = delocalised(ring, n, n / 2);
     if (bonds.empty()) return std::nullopt;
-    // The circle inside the regular ring, tilted as the ring is: u and v are where its two axes go.
     const double step = 2 * std::numbers::pi / n, inner = kCircle * std::cos(step / 2);
-    QPointF centre, u, v;
+    QPointF centre;
     for (int i : ring) centre += pos(i) / n;
-    for (int k = 0; k < n; ++k) u += pos(ring[k]) * std::cos(k * step) * 2 / n, v += pos(ring[k]) * std::sin(k * step) * 2 / n;
-    QPainterPath circle;
-    circle.addEllipse(QPointF(), inner, inner);
-    EtaCurve out{bonds, QTransform(u.x(), u.y(), v.x(), v.y(), centre.x(), centre.y()).map(circle), point.pos};
+    EtaCurve out{bonds, ringCircle(doc, ring), point.pos};
     // A bond to a few of the ring's atoms runs on to the curve.
     if (m < n) out.end = centre + (point.pos - centre) * std::min(1.0, inner * m * std::sin(step / 2) / std::sin(m * step / 2));
     return out;
@@ -1094,8 +1110,10 @@ std::vector<Script> scripts(const QString& s, bool rGroupSuperscript) {
     for (int i = 0; i < n; ++i) {
         if (s[i] == '^') {
             int j = i + 1;
+            while (j < n && sign(j)) ++j;  // an exponent's (M^-1), or a charge's after its digits
+            const bool exponent = j > i + 1;
             while (j < n && s[j].isDigit()) ++j;
-            while (j < n && sign(j)) ++j;
+            while (!exponent && j < n && sign(j)) ++j;
             if (j == i + 1) continue;
             out[i] = Script::Hidden;
             std::fill(out.begin() + i + 1, out.begin() + j, Script::Super);
@@ -1306,6 +1324,10 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
     }
     p.setPen(QPen(style.ink, lineWidth));
     for (const auto& r : circles) {
+        if (tiltedRing(doc, r)) {
+            p.drawPath(ringCircle(doc, r));
+            continue;
+        }
         QPointF c;
         for (int i : r) c += doc.atoms[i].pos / double(r.size());
         const double apothem = kBondLength / (2 * std::tan(std::numbers::pi / r.size()));
@@ -1728,7 +1750,7 @@ QByteArray renderPdf(const Document& doc, const ExportOptions& o) {
     {
         QPdfWriter pdf(&buf);
         pdf.setResolution(72);
-        pdf.setPageSize(QPageSize(r.size() * s, QPageSize::Point));
+        pdf.setPageSize(QPageSize(r.size() * s, QPageSize::Point, {}, QPageSize::ExactMatch));
         pdf.setPageMargins({});
         pdf.setCreator("Penzene");
         // The editable drawing rides along as attachments: ours in full, and a MOL for anything else.

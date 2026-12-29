@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     }
 #endif
     MainWindow w;
-    if (argc == 2) w.openFile(QString::fromLocal8Bit(argv[1]));
+    if (argc == 2) w.openFile(app.arguments().value(1));
     w.show();
     w.offerRecovery();  // after a crash, the last unsaved drawing
     w.maybeCheckForUpdates();  // only if turned on in Preferences

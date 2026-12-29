@@ -64,6 +64,7 @@
 #include <QLibraryInfo>
 #include <QTranslator>
 #include <QSettings>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QMouseEvent>
 #include <algorithm>
@@ -582,6 +583,12 @@ static QUndoStack* newHistory(QObject* parent) {
     return undo;
 }
 
+static Document blankDocument() {  // in the style Preferences sets for new documents
+    Document blank;
+    applyDrawingStyle(blank, QSettings().value("defaultStyle").toString());
+    return blank;
+}
+
 MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, this)) {
 #ifdef Q_OS_MACOS
     // Registers itself with Qt, once. Qt deletes its converters when QApplication goes, so this
@@ -598,7 +605,8 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     undoGroup_ = new QUndoGroup(this);
     undoGroup_->addStack(undo_);
     undoGroup_->setActiveStack(undo_);
-    pages_ = {{tr("Page 1"), Document{}, undo_}};
+    pages_ = {{tr("Page 1"), blankDocument(), undo_}};
+    canvas_->setDocumentSilently(pages_[0].doc);
     // Pages as spreadsheet-style tabs under the canvas: + adds one, drag to reorder,
     // double-click to rename, right-click to rename or delete.
     auto* central = new QWidget;
@@ -675,8 +683,11 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     connect(templateDock_, &QDockWidget::visibilityChanged, this, [this](bool shown) {
         if (shown && !templates_->topLevelItemCount()) fillTemplates();
     });
-    connect(templates_, &QTreeWidget::itemActivated, this, &MainWindow::insertTemplate);
     connect(templates_, &QTreeWidget::itemClicked, this, &MainWindow::insertTemplate);
+    // Not itemActivated: a double-click sends that as well as itemClicked.
+    for (const auto key : {Qt::Key_Return, Qt::Key_Enter})
+        connect(new QShortcut(key, templates_, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, this,
+                [this] { insertTemplate(templates_->currentItem()); });
     connect(templates_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint at) {
         QTreeWidgetItem* item = templates_->itemAt(at);
         if (!item || !item->data(0, Qt::UserRole + 1).toBool()) return;  // only the user's own
@@ -1215,11 +1226,9 @@ void MainWindow::addPage() {
         return std::any_of(pages_.begin(), pages_.end(), [&](const PageState& p) { return p.name == name; });
     };
     while (taken(tr("Page %1").arg(n))) ++n;
-    Document blank;
-    applyDrawingStyle(blank, QSettings().value("defaultStyle").toString());
     auto* undo = newHistory(this);
     undoGroup_->addStack(undo);
-    pages_.push_back({tr("Page %1").arg(n), blank, undo});
+    pages_.push_back({tr("Page %1").arg(n), blankDocument(), undo});
     {
         QSignalBlocker quiet(pageTabs_);
         pageTabs_->addTab(pages_.back().name);
@@ -2893,9 +2902,7 @@ void MainWindow::buildMenus() {
     auto* file = menuBar()->addMenu(tr("&File"));
     file->addAction(tr("&New"), QKeySequence::New, this, [this] {
         if (!maybeSave()) return;
-        Document blank;
-        applyDrawingStyle(blank, QSettings().value("defaultStyle").toString());
-        setPages({{tr("Page 1"), blank}});
+        setPages({{tr("Page 1"), blankDocument()}});
         path_.clear();
         updateTitle();
         welcome_->show();
@@ -3469,7 +3476,7 @@ QList<FORMATETC> EmfClipboard::formatsForMime(const QString& type, const QMimeDa
 }
 
 void MainWindow::editEmbedded(const std::vector<Sheet>& sheets, std::function<bool()> save) {
-    setPages(sheets.empty() ? std::vector<Sheet>{{tr("Page 1"), Document{}}} : sheets);
+    setPages(sheets.empty() ? std::vector<Sheet>{{tr("Page 1"), blankDocument()}} : sheets);
     canvas_->fitToDocument();
     path_.clear();
     embeddedSave_ = std::move(save);
