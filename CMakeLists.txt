@@ -234,13 +234,22 @@ set_tests_properties(render-missing-input PROPERTIES ENVIRONMENT QT_QPA_PLATFORM
 add_test(NAME descriptors-missing-input COMMAND penzene --descriptors ${CMAKE_BINARY_DIR}/nothing-here.mol)
 set_tests_properties(descriptors-missing-input PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "no such file .*nothing-here\\.mol")
+add_test(NAME descriptors-missing-svg COMMAND penzene --descriptors ${CMAKE_BINARY_DIR}/nothing-here.svg)
+set_tests_properties(descriptors-missing-svg PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                     PASS_REGULAR_EXPRESSION "no such file .*nothing-here\\.svg")
+# A SMILES is one even where a folder has its name, and a reaction SMILES is a scheme.
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/folder-names/CCO)
+add_test(NAME render-smiles-folder COMMAND penzene --render CCO "CC>>CO" --out ${CMAKE_BINARY_DIR}/render-test/folder
+         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/folder-names)
+set_tests_properties(render-smiles-folder PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                     PASS_REGULAR_EXPRESSION "structure\\.svg.*structure-2\\.svg")
 # ... and an output that can't be written says so, rather than blaming the structure.
 add_test(NAME render-bad-output COMMAND penzene --render CCO ${CMAKE_BINARY_DIR}/no-such-folder/x.svg)
 set_tests_properties(render-bad-output PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
                      PASS_REGULAR_EXPRESSION "could not write .*no-such-folder")
 if(APPLE)  # Finder offers Penzene for .penz and the structure formats (#332)
     add_test(NAME bundle-document-types COMMAND plutil -extract CFBundleDocumentTypes xml1 -o - $<TARGET_BUNDLE_CONTENT_DIR:penzene>/Info.plist)
-    set_tests_properties(bundle-document-types PROPERTIES PASS_REGULAR_EXPRESSION "io\\.github\\.jamesobrien2\\.penzene\\.document.*cdxml")
+    set_tests_properties(bundle-document-types PROPERTIES PASS_REGULAR_EXPRESSION "io\\.github\\.jamesobrien2\\.penzene\\.document.*inchi.*cdxml")
 endif()
 # Descriptors CLI: a SMILES and a MOL file, chosen columns, to standard output.
 add_test(NAME descriptors COMMAND penzene --descriptors "CC(=O)Oc1ccccc1C(=O)O" ${CMAKE_SOURCE_DIR}/tests/data/aspirin.mol

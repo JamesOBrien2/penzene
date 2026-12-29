@@ -24,9 +24,12 @@ namespace {
 
 using chem::Record;
 
+// A folder isn't one: it may share its name with a SMILES (CCO).
+bool isFile(const QString& in) { return QFileInfo::exists(in) && !QFileInfo(in).isDir(); }
+
 // A mistyped path (it names a structure file that isn't there), not a SMILES string.
 bool missingFile(const QString& in) {
-    static const QRegularExpression file("\\.(smi|sdf|inchi|mol|penz|rxn|rdf|cdxml|cdx)$", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression file("\\.(smi|sdf|inchi|mol|penz|rxn|rdf|cdxml|cdx|svg|png|pdf)$", QRegularExpression::CaseInsensitiveOption);
     return !QFileInfo::exists(in) && file.match(in).hasMatch();
 }
 
@@ -34,7 +37,10 @@ bool missingFile(const QString& in) {
 // .inchi) or any single file Penzene opens.
 std::vector<Record> records(const QString& in, bool peptide) {
     const QFileInfo info(in);
-    if (!info.exists()) return {{"structure", peptide ? chem::fromSequence(in) : chem::fromSmiles(in.toStdString())}};
+    if (!isFile(in)) {
+        const std::string text = in.toStdString();
+        return {{"structure", peptide ? chem::fromSequence(in) : chem::isReactionSmiles(text) ? chem::fromReactionSmiles(text) : chem::fromSmiles(text)}};
+    }
     const QString ext = info.suffix().toLower();
     if (ext == "smi" || ext == "sdf" || ext == "inchi") return chem::readRecords(in);
     QStringList pages;
@@ -92,10 +98,12 @@ int render(const QStringList& args) {
             continue;
         }
         std::vector<Record> list = records(in, p.isSet("peptide"));
-        if (!single.isEmpty() && QFileInfo::exists(in)) {  // one output file: every record in a grid, as Open lays it out (#320)
+        if (!single.isEmpty() && isFile(in)) {  // one output file: every record in a grid, as Open lays it out (#320)
+            const int before = failed;
             for (const auto& r : list)
                 if (!r.doc) std::fprintf(stderr, "penzene: could not read %s\n", qPrintable(r.name)), ++failed;  // #363
             list = {{QFileInfo(in).completeBaseName(), chem::readFile(in)}};
+            if (!list[0].doc && failed > before) continue;  // said already
         }
         for (auto& [name, doc] : list) {
             QString path = single;
