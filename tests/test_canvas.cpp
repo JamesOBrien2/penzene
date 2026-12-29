@@ -6816,3 +6816,199 @@ TEST_CASE("Save As adds the chosen format's extension, and asks before replacing
     else if (filter.contains("penz")) CHECK(Document::fromJson(data) == canvas->document());
     else CHECK(data.contains("V2000"));
 }
+
+TEST_CASE("picking a colour, a ring fill or an element marks that tool's group on the rail") {
+    App app;
+    MainWindow w;
+    w.show();
+    auto* canvas = w.findChild<Canvas*>();
+    auto marked = [&] {
+        for (auto* b : w.findChildren<QToolButton*>("railButton"))
+            if (b->defaultAction()->isChecked() && b->text() != "Text") return b;
+        return static_cast<QToolButton*>(nullptr);
+    };
+    REQUIRE(marked());
+    const QString bonds = marked()->text();
+    int picks = 0;
+    for (const char* pick : {"Nitrogen", "Blue", "Oxygen"}) {
+        for (auto* flyout : w.findChildren<QFrame*>("toolFlyout"))
+            for (auto* b : flyout->findChildren<QToolButton*>()) {
+                if (!b->menu()) continue;
+                for (auto* swatch : b->menu()->findChildren<QToolButton*>()) {
+                    if (swatch->accessibleName().compare(pick, Qt::CaseInsensitive) != 0) continue;
+                    INFO(pick << " for " << b->accessibleName().toStdString());
+                    ++picks;
+                    for (auto* rail : w.findChildren<QToolButton*>("railButton"))
+                        if (rail->text() == bonds) rail->click();
+                    REQUIRE(canvas->tool() == Canvas::Tool::Bond);
+                    swatch->click();
+                    const auto tool = canvas->tool();
+                    CHECK(tool != Canvas::Tool::Bond);
+                    CHECK(b->defaultAction()->isChecked());
+                    REQUIRE(marked());
+                    CHECK(marked()->text() != bonds);
+                    marked()->click();  // back to the group's last tool: this one
+                    CHECK(canvas->tool() == tool);
+                }
+            }
+    }
+    CHECK(picks >= 3);
+}
+
+TEST_CASE("Copy As keeps the clipboard when the structure is invalid") {
+    App app;
+    MainWindow w;
+    auto* canvas = w.findChild<Canvas*>();
+    Document bad = *chem::fromSmiles("FC");
+    bad.bonds[0].order = 3;
+    for (const char* name : {"&SMILES", "&InChI", "InChI&Key"}) {
+        INFO(name);
+        canvas->setDocumentSilently(bad);
+        QApplication::clipboard()->setText("precious");
+        actionNamed(w, name)->trigger();
+        CHECK(QApplication::clipboard()->text() == "precious");
+        CHECK(w.statusBar()->currentMessage() == "No valid structure to copy");
+        canvas->setDocumentSilently(*chem::fromSmiles("CCO"));
+        actionNamed(w, name)->trigger();
+        CHECK(QApplication::clipboard()->text() != "precious");
+    }
+}
+
+TEST_CASE("an ampersand in a file, page or style name shows in the menus and tabs") {
+    App app;
+    QTemporaryDir dir;
+    const Document ethanol = *chem::fromSmiles("CCO");
+    REQUIRE(writeWhole(dir.filePath("A&B.penz"), sheetsToJson({{"First", ethanol}, {"C&D", ethanol}})));
+    StyleSettings style = styleSettings(drawingStyle("RSC"));
+    style.name = "E&F";
+    REQUIRE(saveDrawingStyle(style, {}));
+    struct Cleanup { ~Cleanup() { deleteDrawingStyle("E&F"); } } cleanup;
+    MainWindow w;
+    REQUIRE(w.openFile(dir.filePath("A&B.penz")));
+    auto items = [&](const QString& title) {
+        QStringList out;
+        for (auto* menu : w.findChildren<QMenu*>())
+            if (menu->title() == title) {
+                emit menu->aboutToShow();
+                for (auto* a : menu->actions()) out << a->text();
+            }
+        return out;
+    };
+    CHECK(items("Open &Recent").contains("A&&B.penz"));
+    CHECK(items("Mo&ve Selection To") == QStringList{"C&&D"});
+    CHECK(items("Drawing &Style").contains("E&&F"));
+    CHECK(w.findChild<QTabBar*>()->tabText(1) == "C&&D");
+    actionNamed(w, "E&&F")->trigger();
+    CHECK(w.findChild<Canvas*>()->document().style == "E&F");
+    items("Drawing &Style");
+    CHECK(actionNamed(w, "E&&F")->isChecked());
+}
+
+TEST_CASE("the style editor shows saved styles as they were saved, and no gap as no gap") {
+    App app;
+    MainWindow window;
+    StyleSettings thin = styleSettings(drawingStyle("RSC"));
+    thin.name = "Thin regression";
+    thin.bondLength = 20, thin.lineWidth = 0.001, thin.boldWidth = 2;
+    REQUIRE(saveDrawingStyle(thin, {}));
+    struct Cleanup { ~Cleanup() { deleteDrawingStyle("Thin regression"); } } cleanup;
+    Document doc = *chem::fromSmiles("CCO");
+    REQUIRE(applyDrawingStyle(doc, thin.name));
+    doc.carbonLabels = Document::CarbonLabels::All;
+    QImage all, none;
+    auto edit = [&](auto steps) {
+        QTimer::singleShot(0, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            REQUIRE(dialog);
+            steps(dialog);
+            dialog->reject();
+        });
+        editDrawingStyles(&window, doc);
+    };
+    edit([&](QDialog* dialog) {
+        all = dialog->findChild<QWidget*>("stylePreview")->grab().toImage();
+        auto* list = dialog->findChild<QListWidget*>("styleList");
+        auto* name = dialog->findChild<QLineEdit*>("styleName");
+        CHECK(list->findItems("(document)", Qt::MatchContains).isEmpty());
+        CHECK(name->text() == thin.name);
+        CHECK(dialog->findChild<QPushButton*>("deleteStyle")->isEnabled());
+        list->setCurrentItem(list->findItems("RSC", Qt::MatchExactly).first());
+        CHECK(name->text() == "RSC");
+        list->setCurrentItem(list->findItems(thin.name, Qt::MatchExactly).first());
+        CHECK(name->text() == thin.name);
+        dialog->findChild<QComboBox*>("bondSpacingMode")->setCurrentIndex(1);
+        dialog->findChild<QDoubleSpinBox*>("doubleBondGap")->setValue(0);
+        dialog->findChild<QPushButton*>("saveStyle")->click();
+        CHECK(dialog->findChild<QDoubleSpinBox*>("doubleBondGap")->value() == 0);
+    });
+    for (const auto& s : userDrawingStyles())
+        if (s.name == thin.name) CHECK((s.bondSpacing == 0 && s.bondSpacingAbsolute == 0));
+    REQUIRE(deleteDrawingStyle(thin.name));
+    REQUIRE(saveDrawingStyle(thin, {}));
+    doc.carbonLabels = Document::CarbonLabels::None;
+    edit([&](QDialog* dialog) { none = dialog->findChild<QWidget*>("stylePreview")->grab().toImage(); });
+    CHECK(all != none);  // the document's choice of carbon labels, where the style leaves it
+}
+
+TEST_CASE("a template whose name starts with a dot is listed") {
+    App app;
+    REQUIRE(saveUserTemplate(".foo", *chem::fromSmiles("CCO")));
+    const auto mine = userTemplates();
+    CHECK(removeUserTemplate(".foo"));
+    REQUIRE(mine.size() == 1);
+    CHECK(mine[0].first == ".foo");
+}
+
+#ifndef Q_OS_WIN  // a folder can't be made read-only there
+TEST_CASE("a file that can't be written is reported, and a failed Save As changes nothing") {
+    App app;
+    QTemporaryDir dir;
+    QDir(dir.path()).mkdir("locked");
+    const QString locked = dir.filePath("locked");
+    QFile::setPermissions(locked, QFile::ReadOwner | QFile::ExeOwner);
+    struct Unlock { QString path; ~Unlock() { QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); } } unlock{locked};
+    if (writeWhole(locked + "/probe", "x")) return;  // run as root
+    MainWindow w;
+    w.show();
+    auto* canvas = w.findChild<Canvas*>();
+    const QString path = dir.filePath("v2.penz");
+    REQUIRE(writeWhole(path, sheetsToJson({{"Page 1", *chem::fromSmiles("CCO")}})));
+    REQUIRE(w.openFile(path));
+    QString warned;
+    auto choose = [&](const QString& filter, const QString& file) {
+        warned.clear();
+        QTimer::singleShot(0, &w, [&, filter, file] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            REQUIRE(dialog);
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) warned = box->text(), box->accept();
+            });
+            dialog->selectNameFilter(filter);
+            dialog->selectFile(file);
+            static_cast<QDialog*>(dialog)->accept();
+        });
+    };
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    choose("Penzene 1.x (*.penz)", locked + "/old.penz");
+    actionNamed(w, "Save &As…")->trigger();
+    CHECK(warned.contains("old.penz"));
+    actionNamed(w, "&Mass Spec Panel")->trigger();
+    QApplication::processEvents();
+    choose("CSV (*.csv)", locked + "/pattern.csv");
+    for (auto* b : w.findChild<QDockWidget*>("massSpec")->findChildren<QPushButton*>())
+        if (b->text() == "Export CSV…") b->click();
+    CHECK(warned.contains("pattern.csv"));
+    choose("CSV (*.csv)", dir.filePath("pattern.csv"));
+    for (auto* b : w.findChild<QDockWidget*>("massSpec")->findChildren<QPushButton*>())
+        if (b->text() == "Export CSV…") b->click();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
+    QFile csv(dir.filePath("pattern.csv"));
+    REQUIRE(csv.open(QIODevice::ReadOnly));
+    CHECK(csv.readAll().startsWith("mz,intensity\n47.0491,100.00\n"));
+    canvas->commit(*chem::fromSmiles("CCN"), "Draw");
+    actionNamed(w, "&Save")->trigger();
+    QFile saved(path);
+    REQUIRE(saved.open(QIODevice::ReadOnly));
+    CHECK(QJsonDocument::fromJson(saved.readAll()).object()["version"].toInt() == 2);
+}
+#endif

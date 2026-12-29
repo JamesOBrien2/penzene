@@ -6,6 +6,14 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Picking a colour, a ring fill or an element from its menu marks that tool's group on the tool rail.
+- Copy As SMILES, SMARTS, InChI and InChIKey keep the clipboard, and say so, when the structure isn't valid.
+- An & in a file, page or drawing style name shows in the menus and page tabs.
+- Drawing Styles lists a saved style once, can open one at the smallest line width, keeps a double-bond gap of 0 pt, and previews the drawing's own carbon labels.
+- An isotope pattern that can't be written, and a drawing that can't be printed, are reported as such.
+- A failed Save As to Penzene 1.x no longer makes the next Save write the open file in that format.
+- A template whose name starts with a dot is listed.
+- Going from the System theme to Light or Dark changes the title bar and system dialogs too.
 - Custom colours come back exactly from .cdx, not one step darker.
 - More .cdx files open: with a dipole arrow's flag stored as a value, or damaged text or text styles. One with thousands of bonds between missing atoms no longer takes minutes.
 - A CDXML arrow with `ArrowheadTail="None"` is a plain arrow, not a double-headed one.

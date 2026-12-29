@@ -269,6 +269,7 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
             if (measures[i].member != &StyleSettings::bondSpacing) s.*measures[i].member = numbers[i]->value();
         s.bondSpacingAbsolute = gapMode->currentIndex() == 1 ? numbers[5]->value() : 0;
         if (gapMode->currentIndex() == 0) s.bondSpacing = numbers[5]->value() / 100;
+        else if (s.bondSpacingAbsolute == 0) s.bondSpacing = 0;  // 0 pt means relative, so no gap is 0%
         s.font = font->currentText().trimmed();
         s.weight = weight->currentData().toInt();
         s.italic = italic->isChecked();
@@ -296,7 +297,8 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
         sample.circledCharges = s.circledCharges.value_or(document.circledCharges);
         sample.aromaticCircles = s.aromaticCircles.value_or(document.aromaticCircles);
         sample.carbonLabels = s.carbonLabels == "all" ? Document::CarbonLabels::All :
-            s.carbonLabels == "terminal" ? Document::CarbonLabels::Terminal : Document::CarbonLabels::None;
+            s.carbonLabels == "terminal" ? Document::CarbonLabels::Terminal :
+            s.carbonLabels == "none" ? Document::CarbonLabels::None : document.carbonLabels;
         preview->document = sample;
         preview->message.clear();
         preview->update();
@@ -343,16 +345,19 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
     };
     auto refresh = [&](const QString& selected, bool includeDocument = false) {
         list->clear();
-        for (const auto& s : drawingStyles()) {
+        // The user's as saved: through model units and back, 0.5 pt is no longer exactly that.
+        std::vector<StyleSettings> all;
+        for (const auto& s : builtInDrawingStyles()) all.push_back(styleSettings(s));
+        for (const auto& s : userDrawingStyles()) all.push_back(s);
+        for (const auto& s : all) {
             auto* item = new QListWidgetItem(s.name, list);
             item->setToolTip(s.name);
-            item->setData(Qt::UserRole, styleToJson(styleSettings(s)));
+            item->setData(Qt::UserRole, styleToJson(s));
         }
         if (includeDocument && document.styleSettings) {
             const auto& embedded = *document.styleSettings;
-            const auto all = drawingStyles();
             const auto known = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.name == embedded.name; });
-            if (known == all.end() || styleSettings(*known) != embedded) {
+            if (known == all.end() || *known != embedded) {
                 auto* item = new QListWidgetItem(QObject::tr("%1 (document)").arg(embedded.name), list);
                 auto draft = embedded;
                 if (known != all.end()) draft.name += QObject::tr(" copy");
