@@ -4635,3 +4635,88 @@ TEST_CASE("a ChemDraw attachment that lists one atom twice still saves a .penz t
     REQUIRE(back);
     CHECK(Document::fromJson(back->toJson()));
 }
+
+TEST_CASE("ChemDraw round trips keep semicircles, dashed doubles, equilibria, fonts and shown symbols") {
+    const auto through = [](const Document& d, bool binary) {
+        const auto back = chem::fromChemDraw(binary ? chem::toCdx(d) : chem::toCdxml(d));
+        REQUIRE(back);
+        return *back;
+    };
+    for (bool binary : {false, true}) {
+        INFO("binary " << binary);
+        for (double bend : {50.0, -50.0, 49.9, 20.0, -60.0}) {
+            for (QPointF to : {QPointF(100, 0), QPointF(-60, 80)}) {
+                Document d = *chem::fromSmiles("CCO");
+                d.arrows.push_back({{0, 0}, to});
+                d.arrows.back().bend = bend;
+                const Document back = through(d, binary);
+                REQUIRE(back.arrows.size() == 1);
+                CHECK(back.arrows[0].bend == Catch::Approx(bend).margin(0.3));
+            }
+        }
+        for (const auto style : {BondStereo::Dashed, BondStereo::DoubleDashed}) {
+            Document d = *chem::fromSmiles("C=C.[Na+]");
+            d.bonds[0].stereo = style;
+            const Document back = through(d, binary);
+            CHECK(chem::toSmiles(back) == "C=C.[Na+]");
+            CHECK(back.bonds[0].stereo == style);
+        }
+        {
+            Document d = *chem::fromSmiles("CCO");
+            StyleSettings small = styleSettings(documentStyle(d));
+            small.bondLength = 3.5;
+            d.styleSettings = small;
+            d.arrows.push_back({{0, 40}, {60, 40}, ArrowKind::Equilibrium});
+            const Document back = through(d, binary);
+            REQUIRE(back.arrows.size() == 1);
+            CHECK(back.arrows[0].kind == ArrowKind::Equilibrium);
+        }
+        for (const char* font : {"ヒラギノ明朝 ProN", "宋体", "Кириллица", "Müller Sans"}) {
+            Document d = *chem::fromSmiles("CCO");
+            d.texts.push_back({{0, 60}, "caption"});
+            d.texts.back().font = font;
+            const Document back = through(d, binary);
+            REQUIRE(back.texts.size() == 1);
+            CHECK(back.texts[0].font.toStdString() == font);
+        }
+        for (const char* smiles : {"C[NH3+]", "C[13CH3]", "CC(=O)[O-]", "C[N+]#[C-]"}) {
+            INFO(smiles);
+            Document d = *chem::fromSmiles(smiles);
+            for (Atom& a : d.atoms) a.label = QString::fromStdString(chem::symbol(a.z));
+            const Document back = through(d, binary);
+            CHECK(chem::toSmiles(back) == chem::toSmiles(*chem::fromSmiles(smiles)));
+            for (const Atom& a : back.atoms)
+                if (a.z == 6) CHECK(a.label == "C");
+        }
+    }
+    CHECK(chem::toCdxml(*chem::fromSmiles("C[NH3+]")).count("<t ") == 0);  // a carbon left out stays out
+}
+
+TEST_CASE("a CDXML without a BondLength opens at ChemDraw's default") {
+    const QByteArray with = R"(<CDXML BondLength="30"><page><fragment><n id="1" p="100 100"/><n id="2" p="130 100"/><b B="1" E="2" Order="2"/></fragment></page></CDXML>)";
+    const auto a = chem::fromChemDraw(with), b = chem::fromChemDraw(QByteArray(with).replace(" BondLength=\"30\"", ""));
+    REQUIRE((a && b));
+    REQUIRE(b->atoms.size() == 2);
+    for (int i : {0, 1}) CHECK(len(a->atoms[i].pos - b->atoms[i].pos) < 1e-6);
+    CHECK(len(b->atoms[0].pos - b->atoms[1].pos) == Catch::Approx(kBondLength));
+}
+
+TEST_CASE("a CDX caption with a control character, or in an unknown character set, is read") {
+    Document d = *chem::fromSmiles("CCO");
+    d.texts.push_back({{0, 60}, "note XYZ here"});
+    for (char control : {'\x0B', '\x03'}) {
+        QByteArray cdx = chem::toCdx(d);
+        REQUIRE(cdx.count("XYZ") > 0);
+        const auto back = chem::fromChemDraw(cdx.replace("XYZ", QByteArray("X") + control + "Z"));
+        REQUIRE(back);
+        CHECK(chem::toSmiles(*back) == "CCO");
+        REQUIRE(back->texts.size() == 1);
+        CHECK(back->texts[0].text == "note XZ here");
+    }
+    // Font 3's character set 0, and text in no more than its bytes.
+    const QByteArray fonts = cdxProperty(0x0100, le(0, 2) + le(1, 2) + le(3, 2) + le(0, 2) + le(4, 2) + "Test");
+    const QByteArray style = le(1, 2) + le(0, 2) + le(3, 2) + le(0, 2) + le(200, 2) + le(0, 2);
+    const QByteArray page = cdxObject(0x8001, cdxObject(0x8006, cdxProperty(0x0700, style + "caf\xE9")));
+    const QByteArray cdx = QByteArray("VjCD0100") + le(0x01020304, 4) + QByteArray(10, '\0') + cdxObject(0x8000, fonts + page) + le(0, 2);
+    CHECK(QString::fromUtf8(chem::cdxToCdxml(cdx)).contains("café"));
+}

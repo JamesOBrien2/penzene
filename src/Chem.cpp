@@ -1251,6 +1251,7 @@ struct FileMarks {
     std::vector<Attachment> attachments;  // variable attachment points and η bonds' centres, with their atoms
     std::vector<std::tuple<QPointF, QPointF, BondStereo>> styles;  // dative and hydrogen-bond orders, from, to
     std::vector<std::pair<QPointF, int>> groups;
+    std::vector<std::pair<QPointF, QString>> symbols;  // what an ordinary atom's own text says: C, CH3
 };
 
 // Arrows, free text and label nodes from the CDXML itself; RDKit only reads the
@@ -1271,6 +1272,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
     // Where characters go: a free Text, or a label node's own text (not its inner fragment's).
     Text* text = nullptr;
     int labelText = -1;
+    bool symbolText = false;  // an ordinary atom's: the last of inks.symbols
     bool superscript = false;  // the current style run is superscript (face 64)
     auto inside = [&](const char* tag) {
         return std::any_of(stack.begin(), stack.end(), [&](const Open& o) { return o.tag == tag; });
@@ -1282,6 +1284,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
     QHash<int, QString> fonts;
     int labelFontId = -1, captionFontId = -1;
     QHash<int, QPointF> nodePos;
+    QPointF nodeAt;  // the last node's
     std::vector<std::tuple<int, QStringList, bool>> attachments;  // node id, its Attachments, all at once (an η bond)
     auto ink = [&](const QXmlStreamAttributes& at) {
         const int i = at.value("color").toInt() - 2;
@@ -1297,7 +1300,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
     while (!r.atEnd()) {
         auto tok = r.readNext();
         if (tok == QXmlStreamReader::EndElement) {
-            if (r.name() == u"t") text = nullptr, labelText = -1;
+            if (r.name() == u"t") text = nullptr, labelText = -1, symbolText = false;
             stack.pop_back();
             continue;
         }
@@ -1314,6 +1317,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             }
             if (text) text->text += r.text();
             if (labelText >= 0) labels[labelText].text += r.text();
+            if (symbolText) inks.symbols.back().second += r.text();
             continue;
         }
         if (tok != QXmlStreamReader::StartElement) continue;
@@ -1331,6 +1335,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             doc.arrows.push_back(a);
             arrowZ.push_back(at.hasAttribute("Z") ? at.value("Z").toDouble() : std::numeric_limits<double>::quiet_NaN());
         };
+        const bool onAtom = !stack.empty() && stack.back().tag == "n";
         const int parentLabel = stack.empty() ? -1 : stack.back().label;
         int group = stack.empty() ? -1 : stack.back().group;
         // Flatten nested groups to their outer group; an inline group must not split a fragment.
@@ -1405,7 +1410,7 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
         } else if (tag == "n") {
             if (at.hasAttribute("Z")) moleculeZ = std::min(moleculeZ, at.value("Z").toDouble());
             const int id = at.value("id").toInt();
-            nodePos[id] = point(at.value("p"));
+            nodeAt = nodePos[id] = point(at.value("p"));
             if (!inLabel && group >= 0) inks.groups.push_back({nodePos[id], group});
             const bool haptic = at.value("NodeType") == u"MultiAttachment";
             if (haptic || at.value("NodeType") == u"VariableAttachment")
@@ -1427,6 +1432,9 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             auto box = at.value("BoundingBox").split(' ');
             if (box.size() == 4) labels[parentLabel].textPos.setX(std::min(box[0].toDouble(), box[2].toDouble()) * scale);
             labelText = parentLabel;
+        } else if (tag == "t" && onAtom && !inLabel) {
+            inks.symbols.push_back({nodeAt, {}});
+            symbolText = true;
         }
         if (tag == "s") superscript = at.value("face").toInt() & 64;
         if (tag == "s" && text) {
@@ -1522,7 +1530,9 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
                                            point(at.value("MajorAxisEnd3D")).y() - c.y());
                 QPointF out = mid - c;
                 double l = std::hypot(out.x(), out.y()), dl = std::hypot(d.x(), d.y());
-                if (l > 1e-6 && dl > 1e-6) {
+                if (l < 0.02 * radius && dl > 1e-6) {  // a semicircle: only the turn's direction tells its side
+                    a.bend = radius * ((at.value("AngularSize").toDouble() < 0) != head.isEmpty() ? 1 : -1);
+                } else if (l > 1e-6 && dl > 1e-6) {
                     QPointF arcMid = c + out / l * radius * (deg <= 180 ? 1 : -1);
                     QPointF n(-d.y() / dl, d.x() / dl);
                     a.bend = -QPointF::dotProduct(arcMid - mid, n);
@@ -1641,7 +1651,12 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
             inlineGroups.pop_back();
             if (reader.name() == u"fragment") --fragmentDepth;
         }
-        if (!omit) writer.writeCurrentToken(reader);
+        if (reader.isStartElement() && reader.name() == u"CDXML" && !reader.attributes().hasAttribute("BondLength")) {
+            // Optional in the file, but RDKit doesn't scale the drawing without it.
+            writer.writeStartElement("CDXML");
+            writer.writeAttributes(reader.attributes());
+            writer.writeAttribute("BondLength", "30");
+        } else if (!omit) writer.writeCurrentToken(reader);
     }
     if (reader.hasError()) return std::nullopt;
     // The two readings share coordinates, not atom order (only one drops hydrogens).
@@ -1671,6 +1686,7 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
                     return -1;
                 };
                 for (const auto& [from, to, stereo] : inks.styles) {
+                    if (stereo != BondStereo::Dative && stereo != BondStereo::Interaction) continue;  // a dashed bond is as read
                     const int a = atomAt(from), b = atomAt(to);
                     if (a < 0 || b < 0 || a == b) continue;
                     if (m->getBondBetweenAtoms(a, b)) m->removeBond(a, b);
@@ -1704,6 +1720,10 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
             if (const int i = atomAt(p); i >= 0) doc.atoms[i].color = c;
         for (const auto& [p, group] : inks.groups)
             if (const int i = atomAt(p); i >= 0) doc.atoms[i].group = group;
+        static const QRegularExpression carbon("^C(H\\d*)?$");
+        for (const auto& [p, symbol] : inks.symbols)  // a carbon the file spells out; other elements always are
+            if (const int i = atomAt(p); i >= 0 && doc.atoms[i].z == 6 && doc.atoms[i].label.isEmpty() && carbon.match(symbol.trimmed()).hasMatch())
+                doc.atoms[i].label = "C";
         for (const auto& [from, to, c] : inks.bonds)
             for (Bond& b : doc.bonds)
                 if ((atomAt(from) == b.a && atomAt(to) == b.b) || (atomAt(from) == b.b && atomAt(to) == b.a)) b.color = c;
@@ -2160,7 +2180,9 @@ QByteArray toCdxml(const Document& doc) {
     for (int i = 0; i < fonts.size(); ++i) {
         w.writeEmptyElement("font");
         w.writeAttribute("id", QString::number(i + 3));
-        w.writeAttribute("charset", "iso-8859-1");
+        // Binary CDX stores the name in this character set.
+        const bool latin = std::all_of(fonts[i].begin(), fonts[i].end(), [](QChar c) { return c.unicode() < 256; });
+        w.writeAttribute("charset", latin ? "iso-8859-1" : "utf-8");
         w.writeAttribute("name", fonts[i]);
     }
     w.writeEndElement();
@@ -2226,7 +2248,8 @@ QByteArray toCdxml(const Document& doc) {
         case ArrowKind::Equilibrium:
             w.writeAttribute("ArrowheadHead", "HalfLeft");
             w.writeAttribute("ArrowheadTail", "HalfLeft");
-            w.writeAttribute("ArrowShaftSpacing", QString::number(4 * physicalScale));
+            // As drawn, in hundredths of the line width, like the arrowheads below.
+            w.writeAttribute("ArrowShaftSpacing", QString::number(std::lround(3.2 / st.lineWidth * 100)));
             break;
         case ArrowKind::Fishhook: w.writeAttribute("ArrowheadHead", "HalfLeft"); break;
         }
@@ -2256,6 +2279,8 @@ QByteArray toCdxml(const Document& doc) {
         w.writeEndElement();
     };
     const auto mol = drawingMol(doc);  // bond lookup uses drawing atom indices, including eta points
+    std::vector<int> hydrogens;
+    for (const AtomInfo& info : atomInfo(doc)) hydrogens.push_back(info.hydrogens);
     auto writeFragment = [&](std::vector<size_t> order) {
         if (order.empty()) return;
         w.writeStartElement("fragment");
@@ -2271,6 +2296,17 @@ QByteArray toCdxml(const Document& doc) {
                 w.writeAttribute("EnhancedStereoType", QStringList{"", "Absolute", "And", "Or"}[int(a.stereoGroup)]);
                 if (a.stereoGroupNumber) w.writeAttribute("EnhancedStereoGroupNum", QString::number(a.stereoGroupNumber));
             }
+        };
+        auto writeLabel = [&](const Atom& a, const QString& text) {
+            w.writeStartElement("t");
+            w.writeAttribute("p", pt(a.pos + QPointF(-3, 4)));
+            w.writeStartElement("s");
+            w.writeAttribute("font", "3");
+            w.writeAttribute("size", QString::number(st.fontSize * physicalScale));
+            paint(a.color);
+            w.writeCharacters(text);
+            w.writeEndElement();
+            w.writeEndElement();
         };
         // Variable attachment points last, after the ids they name.
         std::stable_partition(order.begin(), order.end(), [&](size_t i) { return doc.atoms[i].attachments.empty(); });
@@ -2290,8 +2326,13 @@ QByteArray toCdxml(const Document& doc) {
                 w.writeEndElement();
                 continue;
             }
-            if (a.label.isEmpty()) {
+            const bool ownSymbol = a.z > 0 && a.label == QString::fromStdString(symbol(a.z));
+            if (a.label.isEmpty() || ownSymbol) {
                 element(a);
+                if (ownSymbol && a.z == 6) {  // ChemDraw leaves a carbon out unless it has a text
+                    const int h = hydrogens[i];
+                    writeLabel(a, h ? "CH" + (h > 1 ? QString::number(h) : QString()) : "C");
+                }
                 w.writeEndElement();
                 continue;
             }
@@ -2356,15 +2397,7 @@ QByteArray toCdxml(const Document& doc) {
                 w.writeAttribute("NodeType", "GenericNickname");
                 w.writeAttribute("GenericNickname", a.label);
             }
-            w.writeStartElement("t");
-            w.writeAttribute("p", pt(a.pos + QPointF(-3, 4)));
-            w.writeStartElement("s");
-            w.writeAttribute("font", "3");
-            w.writeAttribute("size", QString::number(st.fontSize * physicalScale));
-            paint(a.color);
-            w.writeCharacters(a.label);
-            w.writeEndElement();
-            w.writeEndElement();
+            writeLabel(a, a.label);
             w.writeEndElement();
         }
         static const char* display[] = {nullptr, "WedgeBegin", "WedgedHashBegin", "Bold", nullptr, "Wavy", nullptr, "Dash", "Dative", nullptr};
