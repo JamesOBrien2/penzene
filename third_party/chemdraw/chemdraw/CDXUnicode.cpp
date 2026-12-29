@@ -551,7 +551,7 @@ string TranscodeString(const std::string& inString, CDXCharSet inSourceEncoding,
     std::string destinationString;
     destinationString.resize(destinationMaxLength);
     CFIndex destinationLength = 0;
-    CFStringGetBytes(cfString, CFRangeMake(0,cfStringLength), cfDestinationEncoding, 0, false, (UInt8*)destinationString.c_str(), destinationMaxLength, &destinationLength);
+    CFStringGetBytes(cfString, CFRangeMake(0,cfStringLength), cfDestinationEncoding, '?' /* Modified for Penzene: 0 stopped at the first character it lacks */, false, (UInt8*)destinationString.c_str(), destinationMaxLength, &destinationLength);
     destinationString.resize(destinationLength);
     
     CFRelease(cfString);

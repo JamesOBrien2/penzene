@@ -212,11 +212,11 @@ CDXMLColorHandler::CDXMLColorHandler(CDXMLParser *parser, const XML_Char **atts)
 	for (const XML_Char **p = atts;  *p != 0;  p += 2)
 	{
 		if (strcmp(p[0], kCDXML_red) == 0)
-			c.m_red = atof(p[1]) * 255;
+			c.m_red = atof(p[1]) * 255 + 0.5;  // Modified for Penzene: all three are rounded
 		else if (strcmp(p[0], kCDXML_green) == 0)
-			c.m_green = atof(p[1]) * 255;
+			c.m_green = atof(p[1]) * 255 + 0.5;
 		else if (strcmp(p[0], kCDXML_blue) == 0)
-			c.m_blue = atof(p[1]) * 255;
+			c.m_blue = atof(p[1]) * 255 + 0.5;
 	}
 	unsigned short comp;
 	comp = c.m_red;		c.m_red = (comp << 8) + comp;

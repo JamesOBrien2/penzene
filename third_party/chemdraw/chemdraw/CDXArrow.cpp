@@ -185,7 +185,7 @@ void CDXArrow::StoreAttribute(CDXDataSource &src_arg, CDXTag attribTag_arg, size
 		m_nogo = (CDXNoGoType) src_arg.GetUINT(size_arg);
 		break;
 	case kCDXProp_Arrow_Dipole:
-		m_dipole = true;
+		m_dipole = size_arg == 0 || src_arg.GetUINT(size_arg) != 0;  // Modified for Penzene: a value byte is read
 		break;
 	case kCDXProp_3DHead:
 		{

@@ -10,6 +10,7 @@
 #include <GraphMol/MolOps.h>
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QFontMetricsF>
@@ -4807,3 +4808,88 @@ TEST_CASE("a CDX caption with a control character, or in an unknown character se
     const QByteArray cdx = QByteArray("VjCD0100") + le(0x01020304, 4) + QByteArray(10, '\0') + cdxObject(0x8000, fonts + page) + le(0, 2);
     CHECK(QString::fromUtf8(chem::cdxToCdxml(cdx)).contains("café"));
 }
+
+TEST_CASE("CDX texts with damaged style runs or text keep what can be read") {
+    auto run = [](int start) { return le(start, 2) + le(3, 2) + le(0, 2) + le(200, 2) + le(0, 2); };
+    for (const std::vector<int>& starts : {std::vector{65535}, {0, 5000, 60000, 0}, {0, 5, 2}, {0, 5, 65535}}) {
+        QByteArray text = le(quint32(starts.size()), 2);
+        for (int start : starts) text += run(start);
+        const QByteArray cdx = ethanolCdx(0x8001, cdxObject(0x8006, cdxProperty(0x0700, text + "HELLOWORLD")));
+        CHECK(smilesOf(cdx) == "CCO");
+        const QString xml = QString::fromUtf8(chem::cdxToCdxml(cdx));
+        CHECK(QString(xml).remove(QRegularExpression("<[^>]*>|\\s")).contains("HELLOWORLD"));
+    }
+    Document longText = *chem::fromSmiles("CCO");  // its last runs start past what 16 bits hold: only the superscripts go
+    longText.texts.push_back({{0, 90}, QString(70000, 'x') + " x^2 and x^3"});
+    const auto back = chem::fromChemDraw(chem::toCdx(longText));
+    REQUIRE(back);
+    CHECK((back->texts.at(0).text == QString(70000, 'x') + " x2 and x3"));
+    // Half a surrogate pair, an overlong slash and a value past Unicode.
+    for (const char* bad : {"\xED\xA0\x80", "\xC0\xAF", "\xF4\x90\x80\x80"}) {
+        const QByteArray text = cdxProperty(0x0709, le(0, 2) + "x" + bad + "y");
+        CHECK(smilesOf(ethanolCdx(0x8001, cdxObject(0x8006, text))) == "CCO");
+    }
+}
+
+TEST_CASE("CDX keeps custom colours, and an arrow just past a semicircle on its side") {
+    for (int v = 1; v < 255; v += 2) {
+        Document d = *chem::fromSmiles("CCO");
+        d.atoms[2].color = QColor(v, 7 * v % 256, 255 - v);
+        const auto back = chem::fromChemDraw(chem::toCdx(d));
+        REQUIRE(back);
+        CHECK(back->atoms[2].color.name() == d.atoms[2].color.name());
+    }
+    for (double bend : {50.01, 50.04, -50.02}) {
+        Document d = *chem::fromSmiles("CCO");
+        d.arrows.push_back({{0, 0}, {100, 0}});
+        d.arrows.back().bend = bend;
+        const auto back = chem::fromChemDraw(chem::toCdx(d));
+        REQUIRE(back);
+        CHECK(back->arrows.at(0).bend == Catch::Approx(bend).margin(0.3));
+    }
+}
+
+TEST_CASE("a CDX arrow's dipole flag may carry its value, and a CDXML arrow's None is no head") {
+    Document d = *chem::fromSmiles("CCO");
+    d.arrows.push_back({{0, 40}, {60, 40}});
+    QByteArray cdx = chem::toCdx(d);
+    const qsizetype at = cdx.indexOf(le(0x8021, 2), 28);
+    REQUIRE(at > 0);
+    CHECK(smilesOf(cdx.insert(at + 6, cdxProperty(0x0A3A, le(1, 1)))) == "CCO");
+    QByteArray xml = chem::toCdxml(d);
+    REQUIRE(xml.count("ArrowheadHead=\"Full\"") == 1);
+    const auto back = chem::fromChemDraw(xml.replace("ArrowheadHead=\"Full\"", "ArrowheadHead=\"Full\" ArrowheadTail=\"None\""));
+    REQUIRE(back);
+    REQUIRE(back->arrows.size() == 1);
+    CHECK(back->arrows[0].kind == d.arrows[0].kind);
+}
+
+TEST_CASE("a ChemDraw bond with one atom missing is refused, not a molecule in pieces") {
+    const QByteArray xml = chem::toCdxml(*chem::fromSmiles("CC(=O)O"));
+    for (const char* end : {"B", "E"}) {
+        QString broken = QString::fromUtf8(xml);
+        const auto match = QRegularExpression(QString("(<b [^>]*\\b%1=\")\\d+").arg(end)).match(broken);
+        REQUIRE(match.hasMatch());
+        broken.replace(match.capturedStart(), match.capturedLength(), match.captured(1) + "99999");
+        CHECK(smilesOf(broken.toUtf8()) == "unreadable");
+    }
+}
+
+TEST_CASE("a CDX file with thousands of bonds between missing atoms is read in good time") {
+    QByteArray bonds;
+    for (int i = 0; i < 16000; ++i)
+        bonds += le(0x8005, 2) + le(20000 + i, 4) + cdxProperty(0x0604, le(500000 + i, 4)) + cdxProperty(0x0605, le(600000 + i, 4)) + le(0, 2);
+    const QByteArray cdx = ethanolCdx(0x8001, cdxObject(0x8003, bonds));
+    QElapsedTimer timer;
+    timer.start();
+    CHECK(smilesOf(cdx) == "CCO");
+    CHECK(timer.elapsed() < 5000);
+}
+
+#ifdef __APPLE__
+TEST_CASE("a CDX text's copy for older readers goes on past a character its font lacks") {
+    Document d = *chem::fromSmiles("CCO");
+    d.texts.push_back({{0, 60}, "before → after"});
+    CHECK(chem::toCdx(d).contains("before ? after"));
+}
+#endif

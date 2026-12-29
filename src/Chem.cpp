@@ -1503,7 +1503,8 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             }
             pushArrow(a);
         } else if (tag == "arrow") {
-            const auto head = at.value("ArrowheadHead"), tail = at.value("ArrowheadTail");
+            auto shape = [&](const char* end) { return at.value(end) == u"None" ? QStringView() : at.value(end); };
+            const auto head = shape("ArrowheadHead"), tail = shape("ArrowheadTail");
             Arrow a{point(at.value("Tail3D")), point(at.value("Head3D"))};
             a.crossed = at.value("NoGo") == u"Cross";
             // ChemDraw's head is HeadSize % of the line width long (1000 when not given).
@@ -1627,6 +1628,12 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
     std::vector<QPointF> lonePairs;
     FileMarks inks;
     const auto labels = chemDrawGraphics(data, graphics, bondCount, lonePairs, inks);
+    // RDKit ignores a bond with neither atom in the file, but searches the whole page for each. With one
+    // atom missing it refuses the file, as it should.
+    QSet<QString> nodes;
+    for (QXmlStreamReader nodeReader(data); !nodeReader.atEnd();)
+        if (nodeReader.readNext() == QXmlStreamReader::StartElement && nodeReader.name() == u"n")
+            nodes.insert(nodeReader.attributes().value("id").toString());
     // Interaction bonds are drawing-only; some RDKit versions reject their CDXML order.
     QByteArray chemistry;
     QXmlStreamReader reader(data);
@@ -1636,7 +1643,9 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
     while (!reader.atEnd()) {
         reader.readNext();
         if (reader.isStartElement() && reader.name() == u"b" &&
-            reader.attributes().value("Order").compare(u"hydrogen", Qt::CaseInsensitive) == 0) {
+            (reader.attributes().value("Order").compare(u"hydrogen", Qt::CaseInsensitive) == 0 ||
+             (!nodes.contains(reader.attributes().value("B").toString()) &&
+              !nodes.contains(reader.attributes().value("E").toString())))) {
             reader.skipCurrentElement();
             continue;
         }

@@ -41,6 +41,7 @@
 #include "CDXMLNames.h"
 #include <ostream>
 #include <stdexcept>
+#include <unordered_map>
 #include "cs_lock.h"
 #include "CDXColoredMolecularArea.h"
 
@@ -257,8 +258,26 @@ void ConnectBonds(CDXObject *obj)
 	}
 }
 
+// Modified for Penzene: every object under one by its ID, found once, as a search per bond took
+// minutes for a file of many unresolved bonds. The first of an ID wins, in FindByIDRecursive's order.
+static void IndexByID(const CDXObject& parent, std::unordered_map<CDXObjectID, CDXObject*>& byID)
+{
+    const CDXObjectsRange contents = parent.ContainedObjects();
+    for (CDXObjectsByTag::const_iterator i = contents.begin(); i != contents.end(); ++i)
+        byID.emplace(i->second->GetObjectID(), i->second);
+    for (CDXObjectsByTag::const_iterator i = contents.begin(); i != contents.end(); ++i)
+        IndexByID(*i->second, byID);
+}
+
 void CDXPage::FinishReading()
 {
+    std::unordered_map<CDXObjectID, CDXObject*> byID;
+    auto findNode = [&](CDXObjectID id) -> CDXNode* {
+        if (byID.empty())
+            IndexByID(*this, byID);
+        const auto found = byID.find(id);
+        return found == byID.end() ? nullptr : dynamic_cast<CDXNode*>(found->second);
+    };
     CDXObjectsRange fragments = ContainedObjects(kCDXObj_Fragment);
     for (CDXObjectsByTag::const_iterator i = fragments.begin(); i != fragments.end(); ++i)
     {
@@ -280,7 +299,7 @@ void CDXPage::FinishReading()
 
                 if (!bond->m_beginNode)
                 {
-                    CDXNode* node = dynamic_cast<CDXNode*>(FindByIDRecursive(bond->m_beginNodeID));
+                    CDXNode* node = findNode(bond->m_beginNodeID);
                     if (node != bond->m_beginNode)
                     {
                         bond->m_beginNode = node;
@@ -289,7 +308,7 @@ void CDXPage::FinishReading()
 
                 if (!bond->m_endNode)
                 {
-                    CDXNode* node = dynamic_cast<CDXNode*>(FindByIDRecursive(bond->m_endNodeID));
+                    CDXNode* node = findNode(bond->m_endNodeID);
                     if (node != bond->m_endNode)
                     {
                         bond->m_endNode = node;
