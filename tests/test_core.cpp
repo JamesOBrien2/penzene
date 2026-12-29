@@ -20,6 +20,7 @@
 #include <QPicture>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QVector3D>
 #include <QXmlStreamReader>
 #include <private/qabstractfileengine_p.h>
 #include <set>
@@ -4052,6 +4053,77 @@ TEST_CASE("a ligand label typed on a metal's charged atom replaces its charge") 
         REQUIRE(edit::applyLabel(d, 1, label, true));
         CHECK(d.atoms[1].charge == 0);
         CHECK_FALSE(chem::toSmiles(d).empty());
+    }
+}
+
+// `ligands`, each around the given place, η-bonded to a metal at the origin with chlorides on it.
+static Document etaComplex(int metal, const std::vector<std::pair<const char*, QPointF>>& ligands, const std::vector<QPointF>& chlorides) {
+    Document d;
+    d.addAtom({0, 0}, metal);
+    for (const auto& [smiles, at] : ligands) {
+        Document ligand = *chem::fromSmiles(smiles);
+        QPointF centre;
+        for (const auto& a : ligand.atoms) centre += a.pos / double(ligand.atoms.size());
+        std::vector<int> held(ligand.atoms.size());
+        std::iota(held.begin(), held.end(), int(d.atoms.size()));
+        d.append(ligand, at - centre);
+        edit::addEtaBond(d, 0, held);
+    }
+    for (const QPointF& at : chlorides) {
+        const int cl = d.addAtom(at, 17);
+        d.bonds.push_back({0, cl});
+    }
+    return d;
+}
+
+static std::vector<std::pair<std::string, Document>> etaComplexes() {
+    const QPointF up(0, -45), down(0, 45);
+    return {{"arene", etaComplex(24, {{"c1ccccc1", up}}, {{-14, 8}, {0, 16}, {14, 8}})},
+            {"sandwich", etaComplex(24, {{"c1ccccc1", up}, {"c1ccccc1", down}}, {})},
+            {"alkene", etaComplex(78, {{"C=C", {0, -30}}}, {{-14, 0}, {0, 14}, {14, 0}})},
+            {"bent", etaComplex(22, {{"c1ccccc1", {-40, -30}}, {"c1ccccc1", {40, -30}}}, {{-9, 12}, {9, 12}})}};
+}
+
+TEST_CASE("Clean keeps an eta-bound metal's distance from its ligands") {
+    for (const auto& [name, drawn] : etaComplexes()) {
+        INFO(name);
+        Document d = drawn;
+        const std::string smiles = chem::toSmiles(drawn);
+        for (int round = 0; round < 5; ++round) d = chem::clean2D(d);
+        CHECK(chem::toSmiles(d) == smiles);
+        for (size_t i = 0; i < d.atoms.size(); ++i) {
+            if (!d.atoms[i].haptic) continue;
+            const QPointF was = drawn.atoms[i].pos - drawn.atoms[0].pos, is = d.atoms[i].pos - d.atoms[0].pos;
+            CHECK(len(is - was) < 0.05 * len(was));
+            QPointF centre;
+            for (int k : d.atoms[i].attachments) centre += d.atoms[k].pos / double(d.atoms[i].attachments.size());
+            CHECK(len(d.atoms[i].pos - centre) < 1e-6);
+        }
+        for (const auto& cl : d.atoms)  // the metal's other ligands stay off these
+            for (const auto& c : d.atoms)
+                if (cl.z == 17 && c.z == 6) CHECK(len(cl.pos - c.pos) > kBondLength);
+    }
+}
+
+TEST_CASE("3D rotation keeps eta ligands face-on to their metal") {
+    for (const auto& [name, drawn] : etaComplexes()) {
+        INFO(name);
+        std::vector<int> all(drawn.atoms.size());
+        std::iota(all.begin(), all.end(), 0);
+        const auto pose = chem::pose3D(drawn, all);
+        REQUIRE(pose);
+        const auto at = [&](int i) { return QVector3D(pose->conformer[i][0], pose->conformer[i][1], pose->conformer[i][2]); };
+        for (int i = 0; i < int(drawn.atoms.size()); ++i) {
+            if (!drawn.atoms[i].haptic) continue;
+            const QVector3D axis = (at(i) - at(0)).normalized();
+            CHECK((at(i) - at(0)).length() == Catch::Approx(1.8).margin(0.01));
+            for (int k : drawn.atoms[i].attachments)
+                CHECK(std::abs(QVector3D::dotProduct((at(k) - at(i)).normalized(), axis)) < 0.1);  // square to the axis
+        }
+        if (name == "sandwich") CHECK(QVector3D::dotProduct((at(7) - at(0)).normalized(), (at(14) - at(0)).normalized()) < -0.99);  // straight
+        const Document same = chem::project3D(drawn, *pose, 0, 0);
+        for (size_t i = 0; i < drawn.atoms.size(); ++i) CHECK(len(same.atoms[i].pos - drawn.atoms[i].pos) < 1e-6);
+        CHECK(chem::toSmiles(chem::project3D(drawn, *pose, 45, 0)) == chem::toSmiles(drawn));
     }
 }
 

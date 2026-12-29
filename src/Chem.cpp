@@ -2978,10 +2978,34 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
         for (const auto& b : doc.bonds)
             if (comp[b.a] == c && asDrawn(b)) out.bonds.push_back(b);
     }
+    // An η-bound metal keeps its distance and direction from its ligands: it was laid out on its own,
+    // a bond's length from bare points.
+    std::map<int, std::vector<std::pair<const HapticLigand*, QPointF>>> held;  // by the metal's molecule, with each ligand's centre
     for (const auto& ligand : ligands) {
         QPointF centre;
         for (int i : ligand.ring) centre += out.atoms[i].pos;
-        out.atoms[ligand.point].pos = centre / double(ligand.ring.size());
+        centre /= double(ligand.ring.size());
+        if (ligand.metal >= 0 && wanted[comp[ligand.metal]] && comp[ligand.metal] != comp[ligand.ring[0]])
+            held[comp[ligand.metal]].push_back({&ligand, centre});
+        else
+            out.atoms[ligand.point].pos = centre;
+    }
+    for (const auto& [c, on] : held) {
+        double cosine = 0, sine = 0;
+        for (const auto& [ligand, centre] : on) {
+            const QPointF from = out.atoms[ligand->point].pos - out.atoms[ligand->metal].pos,
+                          to = doc.atoms[ligand->point].pos - doc.atoms[ligand->metal].pos;
+            cosine += QPointF::dotProduct(from, to), sine += from.x() * to.y() - from.y() * to.x();
+        }
+        QTransform turn;
+        turn.rotateRadians(std::atan2(sine, cosine));
+        QPointF shift;
+        for (const auto& [ligand, centre] : on)
+            shift += centre + doc.atoms[ligand->metal].pos - doc.atoms[ligand->point].pos - turn.map(out.atoms[ligand->metal].pos);
+        shift /= double(on.size());
+        for (int i = 0; i < n; ++i)
+            if (comp[i] == c) out.atoms[i].pos = turn.map(out.atoms[i].pos) + shift;
+        for (const auto& [ligand, centre] : on) out.atoms[ligand->point].pos = centre;
     }
     return out;
 }
@@ -3212,12 +3236,72 @@ static Document piecesWith(const Document& doc, const std::vector<int>& atoms, s
     return part;
 }
 
+static Eigen::Vector3d at3D(const RDKit::Conformer& conf, int i) {
+    const auto& p = conf.getAtomPos(i);
+    return {p.x, p.y, p.z};
+}
+
+// An embedding knows no distance between a metal and the ligands it's η-bonded to, which are separate
+// molecules to RDKit: sets each one face-on to the metal. Gives those free to turn about
+// their axis, from the metal to the ligand's centre.
+struct FacingLigand {
+    std::set<int> atoms;
+    int point, metal;
+};
+static std::vector<FacingLigand> faceMetals(RWMol& mol, const std::vector<HapticLigand>& ligands) {
+    std::vector<FacingLigand> out;
+    std::vector<int> piece;
+    RDKit::MolOps::getMolFrags(mol, piece);
+    auto& conf = mol.getConformer();
+    std::set<int> placed;
+    for (const auto& ligand : ligands) {
+        if (ligand.metal < 0) continue;
+        const int on = piece[ligand.metal], of = piece[ligand.ring[0]];
+        if (on == of || (placed.contains(on) && placed.contains(of))) continue;
+        std::set<int> plane(ligand.ring.begin(), ligand.ring.end());  // with what they bear, so an alkene has a face
+        for (int i : ligand.ring)
+            for (const auto* nb : mol.atomNeighbors(mol.getAtomWithIdx(i))) plane.insert(nb->getIdx());
+        Eigen::Vector3d centre = Eigen::Vector3d::Zero(), mean = Eigen::Vector3d::Zero();
+        for (int i : ligand.ring) centre += at3D(conf, i) / double(ligand.ring.size());
+        for (int i : plane) mean += at3D(conf, i) / double(plane.size());
+        Eigen::Matrix3d spread = Eigen::Matrix3d::Zero();
+        for (int i : plane) spread += (at3D(conf, i) - mean) * (at3D(conf, i) - mean).transpose();
+        const Eigen::Vector3d normal = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(spread).eigenvectors().col(0);
+        const Eigen::Vector3d metal = at3D(conf, ligand.metal);
+        Eigen::Vector3d axis = (at3D(conf, ligand.point) - metal).normalized();
+        const auto* centreAtom = mol.getAtomWithIdx(ligand.metal);
+        if (centreAtom->getDegree() == 2)  // a sandwich is straight, where the embedding bends it
+            for (const auto* nb : mol.atomNeighbors(centreAtom))
+                if (int(nb->getIdx()) != ligand.point) axis = (metal - at3D(conf, nb->getIdx())).normalized();
+        const Eigen::Vector3d site = metal + 1.8 * axis;  // Å, about a metal's distance from an arene, Cp or alkene
+        const bool moveMetal = placed.contains(of);       // a ligand between two metals
+        const Eigen::Matrix3d turn = (moveMetal ? Eigen::Quaterniond::FromTwoVectors(axis, normal)
+                                                : Eigen::Quaterniond::FromTwoVectors(normal, axis)).toRotationMatrix();
+        for (int i = 0; i < int(mol.getNumAtoms()); ++i) {
+            if (piece[i] != (moveMetal ? on : of)) continue;
+            const Eigen::Vector3d p = moveMetal ? Eigen::Vector3d(centre + turn * (at3D(conf, i) - site))
+                                                : Eigen::Vector3d(site + turn * (at3D(conf, i) - centre));
+            conf.setAtomPos(i, {p.x(), p.y(), p.z()});
+        }
+        conf.setAtomPos(ligand.point, moveMetal ? RDGeom::Point3D(centre.x(), centre.y(), centre.z())
+                                                : RDGeom::Point3D(site.x(), site.y(), site.z()));
+        placed.insert(on), placed.insert(of);
+        FacingLigand facing{{}, ligand.point, ligand.metal};
+        for (int i = 0; i < int(mol.getNumAtoms()); ++i)
+            if (piece[i] == of) facing.atoms.insert(i);
+        const auto same = std::count_if(ligands.begin(), ligands.end(), [&](const auto& l) { return piece[l.ring[0]] == of; });
+        if (same == 1) out.push_back(std::move(facing));  // free to turn about its axis
+    }
+    return out;
+}
+
 // Depth always comes from an embedding; a MOL file's own z isn't kept
 // on import, so a drawn 3D structure gets a fresh conformer. Keep z to use it.
 std::optional<Pose3D> pose3D(const Document& doc, const std::vector<int>& atoms) {
     if (atoms.empty()) return std::nullopt;
     std::vector<int> kept;  // only these molecules: embedding is slow, and one elsewhere may be invalid
-    auto mol = drawingMol(piecesWith(doc, atoms, kept));
+    const Document part = piecesWith(doc, atoms, kept);
+    auto mol = drawingMol(part);
     perceive(*mol);  // chiral tags from the wedges, which the embedding keeps
     RWMol withH(*mol);
     try {
@@ -3234,24 +3318,57 @@ std::optional<Pose3D> pose3D(const Document& doc, const std::vector<int>& atoms)
     } catch (...) {
         return std::nullopt;
     }
+    const auto facing = faceMetals(withH, hapticLigands(part));
     // Kabsch: the rotation that best lays the conformer onto the drawing (z = 0).
     const auto& conf = withH.getConformer();
     const int n = int(atoms.size());
     Eigen::MatrixXd P(3, n), Q(3, n);
+    std::map<int, int> column;  // by the conformer's atom
     for (int k = 0; k < n; ++k) {
-        const auto& p = conf.getAtomPos(std::lower_bound(kept.begin(), kept.end(), atoms[k]) - kept.begin());
-        P.col(k) << p.x, p.y, p.z;
+        const int i = int(std::lower_bound(kept.begin(), kept.end(), atoms[k]) - kept.begin());
+        column[i] = k;
+        P.col(k) = at3D(conf, i);
         Q.col(k) << doc.atoms[atoms[k]].pos.x() / kScale, -doc.atoms[atoms[k]].pos.y() / kScale, 0;
     }
-    const Eigen::Vector3d pc = P.rowwise().mean(), qc = Q.rowwise().mean();
-    P.colwise() -= pc, Q.colwise() -= qc;
-    Eigen::JacobiSVD<Eigen::Matrix3d> svd(Q * P.transpose(), Eigen::ComputeFullU | Eigen::ComputeFullV);
-    Eigen::Matrix3d fix = Eigen::Matrix3d::Identity();
-    fix(2, 2) = (svd.matrixU() * svd.matrixV().transpose()).determinant() < 0 ? -1 : 1;  // a rotation, not a mirror
-    const Eigen::Matrix3d R = svd.matrixU() * fix * svd.matrixV().transpose();
+    const Eigen::Vector3d qc = Q.rowwise().mean();
+    Q.colwise() -= qc;
+    auto lay = [&] {
+        const Eigen::Vector3d pc = P.rowwise().mean();
+        P.colwise() -= pc;
+        Eigen::JacobiSVD<Eigen::Matrix3d> svd(Q * P.transpose(), Eigen::ComputeFullU | Eigen::ComputeFullV);
+        Eigen::Matrix3d fix = Eigen::Matrix3d::Identity();
+        fix(2, 2) = (svd.matrixU() * svd.matrixV().transpose()).determinant() < 0 ? -1 : 1;  // a rotation, not a mirror
+        P = svd.matrixU() * fix * svd.matrixV().transpose() * P;
+    };
+    lay();
+    // An η ligand turns freely about its axis, and shows the metal either face: as drawn.
+    for (int round = 0; round < 3 && !facing.empty(); ++round) {
+        for (const auto& ligand : facing) {
+            if (!column.contains(ligand.point) || !column.contains(ligand.metal)) continue;
+            const Eigen::Vector3d centre = P.col(column[ligand.point]), drawn = Q.col(column[ligand.point]);
+            const Eigen::Vector3d axis = (centre - P.col(column[ligand.metal])).normalized(), across = axis.unitOrthogonal();
+            Eigen::Matrix3d best = Eigen::Matrix3d::Identity();
+            double bestFit = -1;
+            for (const Eigen::Matrix3d& face : {Eigen::Matrix3d(Eigen::Matrix3d::Identity()),
+                                                Eigen::AngleAxisd(qDegreesToRadians(180.0), across).toRotationMatrix()}) {
+                double cosine = 0, sine = 0;
+                for (int i : ligand.atoms) {
+                    if (!column.contains(i)) continue;
+                    const Eigen::Vector3d p = face * (P.col(column[i]) - centre), q = Q.col(column[i]) - drawn;
+                    cosine += (p - axis * axis.dot(p)).dot(q), sine += axis.cross(p).dot(q);
+                }
+                if (std::hypot(cosine, sine) <= bestFit + 1e-6) continue;
+                bestFit = std::hypot(cosine, sine);
+                best = Eigen::AngleAxisd(std::atan2(sine, cosine), axis).toRotationMatrix() * face;
+            }
+            for (int i : ligand.atoms)
+                if (column.contains(i)) P.col(column[i]) = (centre + best * (P.col(column[i]) - centre)).eval();
+        }
+        lay();
+    }
     Pose3D pose{atoms, {}, {}, {qc.x(), qc.y(), 0}};
     for (int k = 0; k < n; ++k) {
-        const Eigen::Vector3d r = R * P.col(k);
+        const Eigen::Vector3d r = P.col(k);
         pose.drawn.push_back({Q(0, k), Q(1, k), r.z()});
         pose.conformer.push_back({r.x(), r.y(), r.z()});
     }
