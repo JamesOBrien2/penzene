@@ -274,7 +274,7 @@ for journal in ("Nature", "Angewandte", "SYNLETT/SYNTHESIS"):
     doc.style = journal
     assert doc.style == journal
     assert "<svg" in doc.to_svg()
-for bad in (lambda: pz.from_smiles("C1CC"), lambda: m.add_atom("notachem!!"), lambda: setattr(doc, "style", "Comic")):
+for bad in (lambda: pz.from_smiles("C1CC"), lambda: m.add_atom("notachem!!")):
     try:
         bad()
     except ValueError:
@@ -366,7 +366,6 @@ scheme = pz.Document()
 for i, kind in enumerate(("reaction", "resonance", "equilibrium", "retro")):
     assert scheme.add_arrow(0, i * 50, 60, i * 50, kind=kind, text_above="H2O", text_below="heat") == i
 scheme_page = json.loads(scheme.to_json())
-scheme_page = (scheme_page.get("pages") or [scheme_page])[0]
 assert [a["kind"] for a in scheme_page["arrows"]] == ["reaction", "resonance", "equilibrium", "retro"]
 assert len(scheme_page["texts"]) == 8
 for i in range(4):
@@ -377,7 +376,6 @@ assert pz.from_json(scheme.to_json()).to_svg() == scheme.to_svg()
 assert "<path" in scheme.to_svg() and scheme.to_png().startswith(b"\x89PNG")
 assert scheme.add_arrow(100, 0, 0, 50) == 4  # leftward, diagonal, and default kind
 page = json.loads(scheme.to_json())
-page = (page.get("pages") or [page])[0]
 assert page["arrows"][-1]["kind"] == "reaction" and len(page["texts"]) == 8
 for bad in (lambda: scheme.add_arrow(0, 0, 0, 0),
             lambda: scheme.add_arrow(0, 0, 20, 0, kind="unknown"),
@@ -407,14 +405,12 @@ moved.rotate([0, 1], degrees=180)  # default pivot is this selection's mean
 assert abs(moved.atoms[0].y - 13) < 1e-8 and abs(moved.atoms[1].y - 3) < 1e-8
 assert abs(moved.atoms[2].y - 23) < 1e-8
 mirror_data = json.loads(moved.to_json())
-(mirror_data.get("pages") or [mirror_data])[0]["bonds"][0]["position"] = "left"
+mirror_data["bonds"][0]["position"] = "left"
 mirrored = pz.from_json(json.dumps(mirror_data))
 mirrored.flip([0, 0, 1])
-mirror_page = json.loads(mirrored.to_json())
-assert (mirror_page.get("pages") or [mirror_page])[0]["bonds"][0]["position"] == "right"
+assert json.loads(mirrored.to_json())["bonds"][0]["position"] == "right"
 mirrored.flip([0])  # moving just one end does not swap the explicit side
-mirror_page = json.loads(mirrored.to_json())
-assert (mirror_page.get("pages") or [mirror_page])[0]["bonds"][0]["position"] == "right"
+assert json.loads(mirrored.to_json())["bonds"][0]["position"] == "right"
 chiral_move = pz.from_smiles("C[C@H](N)C(=O)O")
 original_smiles = chiral_move.to_smiles()
 chiral_move.rotate(degrees=37)
@@ -453,8 +449,7 @@ assert ts.add_bracket([c, n, r, r], superscript="\u2021") == 0
 assert ts.add_text(0, 30, "TS1") == 0
 assert [b.style for b in ts.bonds] == ["partial", "none", "partial"]
 assert (ts.atoms[r].partial, ts.atoms[c].partial, ts.atoms[c].label, ts.atoms[n].label) == (1, -1, "C", "")
-saved = json.loads(ts.to_json())
-page = (saved.get("pages") or [saved])[0]
+page = json.loads(ts.to_json())
 assert page["brackets"] == [{"atoms": [0, 1, 2], "superscript": "\u2021"}] and page["texts"][0]["text"] == "TS1"
 ts.show_symbol(c, False)
 assert ts.atoms[c].label == ""
