@@ -2764,13 +2764,20 @@ QString hrmsLine(const Document& doc, Ion ion) {
     if (ion == Ion::MplusNa) add(11);
     if (ion == Ion::MminusH) {
         auto it = std::find_if(mol->atoms().begin(), mol->atoms().end(), [](const RDKit::Atom* a) { return a->getTotalNumHs() > 0; });
-        if (it == mol->atoms().end()) return {};
-        (*it)->setNumExplicitHs((*it)->getTotalNumHs() - 1);
-        (*it)->setNoImplicit(true);
+        if (it != mol->atoms().end()) {
+            (*it)->setNumExplicitHs((*it)->getTotalNumHs() - 1);
+            (*it)->setNoImplicit(true);
+        } else {  // every hydrogen is drawn: one of those goes
+            it = std::find_if(mol->atoms().begin(), mol->atoms().end(), [](const RDKit::Atom* a) { return a->getAtomicNum() == 1 && !a->getIsotope(); });
+            if (it == mol->atoms().end()) return {};
+            for (auto* a : mol->atoms()) a->setNoImplicit(true);
+            mol->removeAtom(*it);
+        }
         --charge;
     }
     const bool ei = ion == Ion::M && charge == 0;  // the molecular ion M+ of electron impact
     if (ei) charge = 1;
+    if (charge == 0) return {};  // an acetate + H+ is no ion
     mol->updatePropertyCache(false);
     const double mz = (RDKit::Descriptors::calcExactMW(*mol) - (charge - drawn) * electron) / std::abs(charge);
     const char* label[] = {"[M]", "[M+H]+", "[M+Na]+", "[M-H]-"};

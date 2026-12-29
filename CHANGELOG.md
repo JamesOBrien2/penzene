@@ -6,6 +6,10 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- The second of two quick clicks counts with the drawing tools: Charge gives +2, and a single bond becomes triple.
+- A compound number or a TLC spot's Rf typed over with one that is put back no longer vanishes from the canvas.
+- Double-clicking a variable attachment, or pressing Space on it, selects its ring too.
+- The [M−H]⁻ HRMS line works with every hydrogen drawn, and an ion that would be neutral gives no line instead of m/z inf.
 - Python's `write_library` reports a CSV row that stops short, and one that gives a carbon five bonds, instead of stopping or writing it, and keeps notes of several lines inside their data field.
 - Python's `add_bond` raises ValueError for two atoms already bonded, instead of doing nothing.
 - Python's `hotkeys` leaves a relabelled η-bond centre whole when a later key is refused.

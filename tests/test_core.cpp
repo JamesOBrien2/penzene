@@ -1337,6 +1337,14 @@ TEST_CASE("the HRMS line for a supporting-information entry (#398)") {
     CHECK(chem::hrmsLine(aspirin, chem::Ion::M).toStdString() == "HRMS (EI) m/z: [M]+ calcd for C9H8O4 180.0417");
     CHECK(chem::hrmsLine(*chem::fromSmiles("C[N+](C)(C)C"), chem::Ion::M).toStdString() == "HRMS (ESI) m/z: [M]+ calcd for C4H12N+ 74.0964");
     CHECK(chem::hrmsLine(Document{}, chem::Ion::MplusH).isEmpty());
+    for (const char* s : {"CC(=O)Oc1ccccc1C(=O)O", "CC(=O)O", "C[NH3+]", "O"})  // the same with its hydrogens drawn
+        for (auto ion : {chem::Ion::M, chem::Ion::MplusH, chem::Ion::MplusNa, chem::Ion::MminusH}) {
+            INFO(s);
+            const Document implicit = *chem::fromSmiles(s);
+            CHECK(chem::hrmsLine(chem::addHydrogens(implicit), ion).toStdString() == chem::hrmsLine(implicit, ion).toStdString());
+        }
+    CHECK(chem::hrmsLine(*chem::fromSmiles("CC(=O)[O-]"), chem::Ion::MplusH).isEmpty());  // neutral: no ion
+    CHECK(chem::hrmsLine(*chem::fromSmiles("C[N+](C)(C)C"), chem::Ion::MminusH).isEmpty());
 }
 
 TEST_CASE("atom-map numbers survive SMILES, .penz and the ' hotkey (#99)") {
