@@ -1941,13 +1941,18 @@ void MainWindow::paste() {
     for (const QUrl& url : mime->urls())
         if (auto doc = url.isLocalFile() ? chem::readFile(url.toLocalFile()) : std::nullopt; doc && !doc->empty())
             return canvas_->insert(*doc, tr("Paste"));
-    std::string text = mime->hasFormat(kMolMime) ? mime->data(kMolMime).toStdString()
-                                                 : mime->text().trimmed().toStdString();
+    const QString copied = mime->hasFormat(kMolMime) ? QString::fromUtf8(mime->data(kMolMime)) : mime->text();
+    const std::string text = copied.trimmed().toStdString();
     if (text.empty()) return;
-    auto doc = text.find("M  END") != std::string::npos ? chem::fromMolBlock(text)
-               : text.starts_with("InChI=")         ? chem::fromInchi(text)
-               : chem::isReactionSmiles(text)        ? chem::fromReactionSmiles(text)
-                                                    : chem::fromSmiles(text);
+    std::optional<Document> doc;
+    if (text.find("M  END") != std::string::npos) {
+        doc = chem::fromMolBlock(copied.toStdString());  // its title line is often blank
+        if (!doc) doc = chem::fromMolBlock(text);
+    } else {
+        doc = text.starts_with("InChI=")     ? chem::fromInchi(text)
+              : chem::isReactionSmiles(text) ? chem::fromReactionSmiles(text)
+                                             : chem::fromSmiles(text);
+    }
     if (doc) canvas_->insert(*doc, tr("Paste"));
     else statusBar()->showMessage(tr("Clipboard has no structure or SMILES"), 4000);
 }

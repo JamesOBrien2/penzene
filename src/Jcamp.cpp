@@ -26,15 +26,18 @@ size_t count(QString s) {
 enum class Kind { Absolute, Difference, Repeat, Missing };
 struct Token { Kind kind; double value = 0; };
 
-std::vector<Token> tokens(const QString& line) {
+std::vector<Token> tokens(const QString& line, bool incremental) {
     std::vector<Token> out;
+    // One word is an X value and its packed intensities, so 0E0 there is 0 then 50, not a number.
+    static const QRegularExpression packed("^[+-]?[0-9.]+[Ee][0-9]+$");
+    const bool sqz = incremental && packed.match(line.trimmed()).hasMatch();
     // Scientific notation is a whole AFFN word; E/e inside a packed word is SQZ.
     static const QRegularExpression numeric("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)");
     for (const QString& word : line.split(QRegularExpression("[\\s,;]+"), Qt::SkipEmptyParts)) {
         if (out.size() > maxSamples) fail(QT_TRANSLATE_NOOP("Jcamp", "The spectrum contains too many samples."));
         bool ok = false;
         const double plain = word.toDouble(&ok);
-        if (ok && std::isfinite(plain)) { out.push_back({Kind::Absolute, plain}); continue; }
+        if (ok && std::isfinite(plain) && !sqz) { out.push_back({Kind::Absolute, plain}); continue; }
         for (qsizetype i = 0; i < word.size();) {
             if (out.size() > maxSamples) fail(QT_TRANSLATE_NOOP("Jcamp", "The spectrum contains too many samples."));
             const QChar c = word[i];
@@ -125,7 +128,7 @@ JcampSpectrum spectrum(const Block& block, const Table& table) {
         out.points.emplace_back(x, y);
     };
     for (const QString& line : table.lines) {
-        auto values = tokens(line);
+        auto values = tokens(line, incremental);
         if (values.empty()) continue;
         if (!incremental) {
             if (values.size() % 2) fail(QT_TRANSLATE_NOOP("Jcamp", "An XY data pair is incomplete."));

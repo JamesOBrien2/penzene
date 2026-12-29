@@ -6,6 +6,10 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- SD files keep the records whose title starts with `#`, which were skipped as comments, and a .smi line's CXSMILES extension (`|&1:1|`) is read as part of the structure instead of its name.
+- RXN and RDF files keep a reaction's agents, on saving and on opening.
+- JCAMP-DX spectra with a packed line such as `0E0` are read right, instead of taking it for a number in scientific notation.
+- A molfile copied as text pastes when its title line is blank.
 - Saving to ChemDraw files and back keeps the charge and isotope of an atom shown with its own symbol, a dashed double bond on a page with a metal, a semicircular arrow's bend, and in .cdx a Japanese, Chinese or Cyrillic font. Equilibrium arrows get their proper spacing.
 - A carbon a ChemDraw file spells out (C, CH₃) is shown.
 - ChemDraw files without a BondLength open at the right size, and a control character in a .cdx text no longer makes the file unreadable. On macOS, old .cdx text of an unknown character set keeps its accented letters.

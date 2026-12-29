@@ -97,6 +97,14 @@ TEST_CASE("JCAMP decodes numeric and compressed samples with checked difference 
     const auto packedE = readJcamp(header + "40E3BCFA0\n##END=\n");
     REQUIRE(packedE.size() == 1);
     CHECK(packedE[0].points[0].y() == 106);
+    // Lines are checked against the last one's end, here 50 or -50 packed as E0 or e0.
+    for (const auto& [lines, y] : {std::pair{"20CLM4\n0E0", 100.0}, {"20CLn6\n0e0", -100.0}, {"20CLM4\n0 E0", 100.0}}) {
+        INFO(lines);
+        const auto checked = readJcamp(header + "40AJT\n" + lines + "\n##END=\n");
+        REQUIRE(checked.size() == 1);
+        CHECK(checked[0].points.size() == 5);
+        CHECK(checked[0].points.back().y() == y);
+    }
     const auto repeated = readJcamp(header + "40 A U b @\n##END=\n");
     REQUIRE(repeated.size() == 1);
     CHECK(repeated[0].points == std::vector<QPointF>{{4, 2}, {3, 2}, {2, 2}, {1, -4}, {0, 0}});
@@ -1389,6 +1397,22 @@ TEST_CASE("multi-record SDF, .smi and .inchi open as a grid; MOL V3000; InChI (#
     REQUIRE(rxn.size() == 1);
     REQUIRE(rxn[0].doc);
     CHECK(rxn[0].doc->arrows.size() == 1);
+    // A title may start with #, which marks a comment only in a .smi file.
+    const auto numbered = chem::readRecords(write("numbered.sdf",
+                                                 "#1 ethanol" + ethanol + "$$$$\n#2 again" + ethanol + "$$$$\n"));
+    REQUIRE(numbered.size() == 2);
+    CHECK(numbered[0].name == "#1 ethanol");
+    CHECK(numbered[0].doc);
+    // A CXSMILES extension is part of the structure, not its name.
+    const auto cx = chem::readRecords(write("cx.smi", "# comment\nC[C@H](O)CC |&1:1| racemate\nC[C@H](O)CC |&1:1|\n"));
+    REQUIRE(cx.size() == 2);
+    CHECK(cx[0].name == "racemate");
+    CHECK(cx[1].name == "cx-2");
+    for (const auto& record : cx) {
+        REQUIRE(record.doc);
+        CHECK(chem::toSmiles(*record.doc) == chem::toSmiles(*chem::fromSmiles("C[C@H](O)CC |&1:1|")));
+        CHECK(chem::toSmiles(*record.doc).find("&1") != std::string::npos);
+    }
 }
 
 TEST_CASE("reactions: reaction SMILES and RXN, both ways (#101)") {
@@ -1415,7 +1439,12 @@ TEST_CASE("reactions: reaction SMILES and RXN, both ways (#101)") {
     auto rb = chem::reactionOf(*back);
     REQUIRE(rb);
     CHECK(rb->reactants.size() == 2);
-    CHECK(rb->products.size() == 2);  // RXN V2000 carries no agents
+    CHECK(rb->products.size() == 2);
+    REQUIRE(rb->agents.size() == 1);
+    CHECK(chem::toSmiles(rb->agents[0]) == canon("c1ccncc1"));
+    const auto scheme = chem::fromRdf(chem::toRdf({*r}));
+    REQUIRE(scheme);
+    CHECK(chem::toReactionSmiles(*chem::reactionOf(*scheme)) == chem::toReactionSmiles(*r));
     CHECK(chem::toSmiles(rb->products[0]) == canon("CC(=O)Oc1ccccc1C(=O)O"));
 
     CHECK_FALSE(chem::reactionOf(*chem::fromSmiles("CCO")));
