@@ -60,7 +60,7 @@ Penzene style makes it consistent with your other Penzene figures.
 ```
 
 **Edit → Preferences** sets the style for new documents. It does not restyle the document you
-already have open. See [Drawing styles](../figures.md#drawing-styles) for the dimensions.
+already have open. See [Journal drawing styles](../journal-styles.md) for the dimensions.
 
 ## 4. Save for further editing
 

@@ -154,13 +154,11 @@ bool attach(Document& doc, int at, const std::string& what) {
     for (size_t i = 1; i < frag->atoms.size(); ++i) bulk += frag->atoms[i].pos;
     bulk = away.value_or(bulk / double(frag->atoms.size() - 1) - origin);
     QPointF want = doc.neighbors(at).empty() ? QPointF(1, 0) : doc.awayDirection(at);
-    double ang = std::atan2(want.y(), want.x()) - std::atan2(bulk.y(), bulk.x());
+    const double turn = qRadiansToDegrees(std::atan2(want.y(), want.x()) - std::atan2(bulk.y(), bulk.x()));
     const int base = int(doc.atoms.size()) - 1;  // frag atom i -> base + i
     for (size_t i = 1; i < frag->atoms.size(); ++i) {
-        QPointF r = frag->atoms[i].pos - origin;
         Atom a = frag->atoms[i];
-        a.pos = doc.atoms[at].pos + QPointF(r.x() * std::cos(ang) - r.y() * std::sin(ang),
-                                            r.x() * std::sin(ang) + r.y() * std::cos(ang));
+        a.pos = doc.atoms[at].pos + rotated(a.pos - origin, turn);
         doc.atoms.push_back(a);
     }
     for (auto b : frag->bonds) {
@@ -295,16 +293,13 @@ Document projectionsAsWedges(const Document& in) {
             if (up.size() > 1 || down.size() > 1 || up.size() + down.size() == 0) continue;
             const QPointF out = unit(in.atoms[i].pos - centre);
             const bool both = up.size() + down.size() == 2;
-            for (int nb : up) {
-                doc.atoms[nb].pos = in.atoms[i].pos + rotated(out, both ? 25 : 0) * kBondLength;
+            auto redraw = [&](int nb, double splay, BondStereo stereo) {
+                doc.atoms[nb].pos = in.atoms[i].pos + rotated(out, both ? splay : 0) * kBondLength;
                 Bond& b = doc.bonds[in.bondBetween(i, nb)];
-                b.a = i, b.b = nb, b.stereo = BondStereo::Wedge;
-            }
-            for (int nb : down) {
-                doc.atoms[nb].pos = in.atoms[i].pos + rotated(out, both ? -25 : 0) * kBondLength;
-                Bond& b = doc.bonds[in.bondBetween(i, nb)];
-                b.a = i, b.b = nb, b.stereo = BondStereo::Hash;
-            }
+                b.a = i, b.b = nb, b.stereo = stereo;
+            };
+            for (int nb : up) redraw(nb, 25, BondStereo::Wedge);
+            for (int nb : down) redraw(nb, -25, BondStereo::Hash);
         }
     }
     return doc;
@@ -459,14 +454,11 @@ static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true,
         // as an MDL atom alias.
         // V3000 has no alias block, so there X/Ar become plain * atoms (a list's comes back as X, Y…).
         if (!query && a.z == 0 && i < in.atoms.size() && !in.atoms[i].label.isEmpty()) {
-            static const QRegularExpression rgroup("^R(\\d+)$");
-            const QString label = in.atoms[i].label;
-            if (const auto m = rgroup.match(label); m.hasMatch()) {
-                const unsigned n = m.captured(1).toUInt();
+            if (const unsigned n = rSite(in.atoms[i])) {
                 atom->setProp(RDKit::common_properties::_MolFileRLabel, n);
                 atom->setIsotope(n);
             } else {
-                atom->setProp(RDKit::common_properties::molFileAlias, label.toStdString());
+                atom->setProp(RDKit::common_properties::molFileAlias, in.atoms[i].label.toStdString());
             }
         }
         mol->addAtom(atom, true, true);
@@ -1527,10 +1519,9 @@ static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& 
             if (double deg = std::abs(at.value("AngularSize").toDouble()); deg > 1 && a.kind != ArrowKind::Equilibrium) {
                 // Circular arc about Center3D: bend is how far its midpoint sits off the chord.
                 QPointF c = point(at.value("Center3D")), mid = (a.from + a.to) / 2, d = a.to - a.from;
-                double radius = std::hypot(point(at.value("MajorAxisEnd3D")).x() - c.x(),
-                                           point(at.value("MajorAxisEnd3D")).y() - c.y());
+                double radius = len(point(at.value("MajorAxisEnd3D")) - c);
                 QPointF out = mid - c;
-                double l = std::hypot(out.x(), out.y()), dl = std::hypot(d.x(), d.y());
+                double l = len(out), dl = len(d);
                 if (l < 0.02 * radius && dl > 1e-6) {  // a semicircle: only the turn's direction tells its side
                     a.bend = radius * ((at.value("AngularSize").toDouble() < 0) != head.isEmpty() ? 1 : -1);
                 } else if (l > 1e-6 && dl > 1e-6) {
@@ -1845,21 +1836,26 @@ static std::optional<Document> grid(const std::vector<Record>& records, QStringL
 
 // ---------------------------------------------------------------- reactions
 
+// The connected piece each atom is in, numbered by first atom, and how many there are.
+static std::pair<std::vector<int>, int> piecesOf(const std::vector<std::vector<int>>& neighbors) {
+    std::vector<int> piece(neighbors.size(), -1);
+    int count = 0;
+    for (int start = 0; start < int(piece.size()); ++start) {
+        if (piece[start] >= 0) continue;
+        std::vector<int> todo{start};
+        piece[start] = count;
+        for (size_t k = 0; k < todo.size(); ++k)
+            for (int nb : neighbors[todo[k]])
+                if (piece[nb] < 0) piece[nb] = count, todo.push_back(nb);
+        ++count;
+    }
+    return {piece, count};
+}
+
 std::vector<Document> molecules(const Document& doc) {
     std::vector<Document> out;
-    const auto joined = doc.joined();  // a ligand stays with the metal it's attached to
-    std::vector<int> seen(doc.atoms.size(), 0);
-    for (int start = 0; start < int(doc.atoms.size()); ++start) {
-        if (seen[start]) continue;
-        std::vector<int> stack{start}, keep;
-        seen[start] = 1;
-        while (!stack.empty()) {
-            const int i = stack.back();
-            stack.pop_back();
-            keep.push_back(i);
-            for (int nb : joined[i])
-                if (!seen[nb]) seen[nb] = 1, stack.push_back(nb);
-        }
+    const auto [piece, count] = piecesOf(doc.joined());  // a ligand stays with the metal it's attached to
+    for (int p = 0; p < count; ++p) {
         Document m;
         m.style = doc.style;
         m.styleSettings = doc.styleSettings;
@@ -1868,9 +1864,8 @@ std::vector<Document> molecules(const Document& doc) {
         m.atoms = doc.atoms;
         m.bonds = doc.bonds;
         std::vector<int> drop;
-        std::sort(keep.begin(), keep.end());
         for (int i = 0; i < int(doc.atoms.size()); ++i)
-            if (!std::binary_search(keep.begin(), keep.end(), i)) drop.push_back(i);
+            if (piece[i] != p) drop.push_back(i);
         m.removeAtoms(drop);
         out.push_back(std::move(m));
     }
@@ -1907,14 +1902,11 @@ std::vector<Reaction> reactionsOf(const Document& doc) {
             const QPointF d = arrows[k]->to - arrows[k]->from;
             const double t = QPointF::dotProduct(c - arrows[k]->from, d) / QPointF::dotProduct(d, d);
             if (t >= 0 && t <= 1) {
-                const QPointF off = c - (arrows[k]->from + d * t);
-                if (double dist = std::hypot(off.x(), off.y()); dist < agent) agent = dist, agentOf = k;
+                if (const double dist = len(c - (arrows[k]->from + d * t)); dist < agent) agent = dist, agentOf = k;
             } else if (t < 0) {
-                const QPointF off = c - arrows[k]->from;
-                if (double dist = std::hypot(off.x(), off.y()); dist < reactant) reactant = dist, reactantOf = k;
+                if (const double dist = len(c - arrows[k]->from); dist < reactant) reactant = dist, reactantOf = k;
             } else {
-                const QPointF off = c - arrows[k]->to;
-                if (double dist = std::hypot(off.x(), off.y()); dist < product) product = dist, productOf = k;
+                if (const double dist = len(c - arrows[k]->to); dist < product) product = dist, productOf = k;
             }
         }
         if (agentOf >= 0 && agent < std::min(reactant, product)) {  // nearer that arrow than any end
@@ -2488,21 +2480,13 @@ QByteArray toCdxml(const Document& doc) {
     // Keep bonded atoms and variable attachment points in one fragment. Only a group covering
     // the whole fragment can be represented by a ChemDraw group.
     std::map<int, std::vector<size_t>> fragments;
-    const auto joined = doc.joined();
-    std::vector<bool> seen(doc.atoms.size());
-    for (size_t start = 0; start < doc.atoms.size(); ++start) {
-        if (seen[start]) continue;
-        std::vector<size_t> atoms{start};
-        seen[start] = true;
-        int group = doc.atoms[start].group;
-        for (size_t k = 0; k < atoms.size(); ++k) {
-            if (doc.atoms[atoms[k]].group != group) group = -1;
-            for (int nb : joined[atoms[k]])
-                if (!seen[nb]) seen[nb] = true, atoms.push_back(size_t(nb));
-        }
-        auto& fragment = fragments[group];
-        fragment.insert(fragment.end(), atoms.begin(), atoms.end());
+    const auto [piece, count] = piecesOf(doc.joined());
+    std::vector<std::optional<int>> pieceGroup(count);  // the group all its atoms share, or -1
+    for (size_t i = 0; i < doc.atoms.size(); ++i) {
+        auto& group = pieceGroup[piece[i]];
+        group = !group || *group == doc.atoms[i].group ? doc.atoms[i].group : -1;
     }
+    for (size_t i = 0; i < doc.atoms.size(); ++i) fragments[*pieceGroup[piece[i]]].push_back(i);
     std::set<int> groups;
     for (const auto& [group, atoms] : fragments) groups.insert(group);
     for (const auto& a : doc.arrows) groups.insert(a.group);
@@ -2515,10 +2499,7 @@ QByteArray toCdxml(const Document& doc) {
         for (size_t i = 0; i < doc.arrows.size(); ++i)
             if (doc.arrows[i].group == group && doc.arrows[i].behind) z = int(i) + 1, writeArrow(doc.arrows[i]);
         z = int(doc.arrows.size()) + 1;  // the shared molecule layer, regardless of its group
-        if (auto it = fragments.find(group); it != fragments.end()) {
-            std::sort(it->second.begin(), it->second.end());
-            writeFragment(it->second);
-        }
+        if (auto it = fragments.find(group); it != fragments.end()) writeFragment(it->second);
         for (const Text& t : doc.texts)
             if (t.group == group) writeText(t);
         for (size_t i = 0; i < doc.arrows.size(); ++i)
@@ -2984,20 +2965,11 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
     for (auto& a : unattached.atoms)
         if (a.haptic) a.haptic = false, a.attachments.clear();
     const int n = int(doc.atoms.size());
-    std::vector<int> comp(n, -1);
-    int count = 0;
-    for (int s = 0; s < n; ++s) {
-        if (comp[s] >= 0) continue;
-        std::vector<int> stack{s};
-        comp[s] = count;
-        while (!stack.empty()) {
-            int i = stack.back();
-            stack.pop_back();
-            for (int nb : doc.neighbors(i))
-                if (comp[nb] < 0) comp[nb] = count, stack.push_back(nb);
-        }
-        ++count;
-    }
+    std::vector<std::vector<int>> bonded(n);
+    for (const Bond& b : doc.bonds) bonded[b.a].push_back(b.b), bonded[b.b].push_back(b.a);
+    const auto pieces = piecesOf(bonded);
+    const std::vector<int>& comp = pieces.first;
+    const int count = pieces.second;
     std::vector<bool> wanted(count, only.empty());
     for (int i : only)
         if (i >= 0 && i < n) wanted[comp[i]] = true;
@@ -3673,21 +3645,7 @@ static std::vector<std::vector<std::string>> hoseCodes(const Document& doc, int 
     const int n = int(doc.atoms.size());
     std::vector<std::vector<std::string>> out(n);
     if (classes) classes->assign(n, -1);
-    const auto joined = doc.joined();
-    std::vector<int> piece(n, -1);
-    int pieces = 0;
-    for (int i = 0; i < n; ++i) {
-        if (piece[i] >= 0) continue;
-        std::vector<int> todo{i};
-        piece[i] = pieces;
-        while (!todo.empty()) {
-            const int a = todo.back();
-            todo.pop_back();
-            for (int b : joined[a])
-                if (piece[b] < 0) piece[b] = pieces, todo.push_back(b);
-        }
-        ++pieces;
-    }
+    const auto [piece, pieces] = piecesOf(doc.joined());
     std::vector<Document> parts(pieces);  // just their atoms and bonds
     std::vector<std::vector<int>> keptIn(pieces);  // a part's atom j is the drawing's keptIn[part][j]
     std::vector<int> place(n);

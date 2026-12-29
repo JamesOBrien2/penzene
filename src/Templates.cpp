@@ -1,6 +1,7 @@
 #include "Templates.h"
 #include "Chem.h"
 #include "Edit.h"
+#include "Geometry.h"
 #include "Render.h"
 
 #include <QtMath>
@@ -248,9 +249,7 @@ static QString userDir() { return QStandardPaths::writableLocation(QStandardPath
 std::vector<std::pair<QString, Document>> userTemplates() {
     std::vector<std::pair<QString, Document>> out;
     for (const QFileInfo& f : QDir(userDir()).entryInfoList({"*.penz"}, QDir::Files | QDir::Hidden, QDir::Name)) {  // a name may start with a dot
-        QFile file(f.filePath());
-        if (!file.open(QIODevice::ReadOnly)) continue;
-        if (auto doc = Document::fromJson(file.readAll()); doc && !doc->empty()) out.push_back({f.completeBaseName(), *doc});
+        if (auto doc = chem::readFile(f.filePath()); doc && !doc->empty()) out.push_back({f.completeBaseName(), *doc});
     }
     return out;
 }
@@ -281,11 +280,8 @@ std::vector<std::pair<QString, Document>> exampleDocuments() {
         Document m = *acetone;
         const QPointF c = m.atoms[1].pos, o = m.atoms[3].pos;
         // Turn it so the C=O points straight up.
-        const double turn = -M_PI / 2 - std::atan2(o.y() - c.y(), o.x() - c.x());
-        for (auto& a : m.atoms) {
-            const QPointF d = a.pos - c;
-            a.pos = c + QPointF(d.x() * std::cos(turn) - d.y() * std::sin(turn), d.x() * std::sin(turn) + d.y() * std::cos(turn));
-        }
+        const double turn = -90 - qRadiansToDegrees(std::atan2(o.y() - c.y(), o.x() - c.x()));
+        for (auto& a : m.atoms) a.pos = c + rotated(a.pos - c, turn);
         const QPointF top = m.atoms[3].pos, nu = c + QPointF(-2.4 * kBondLength, 0);
         Document nuc = *oh;
         m.append(nuc, nu - nuc.atoms[0].pos);

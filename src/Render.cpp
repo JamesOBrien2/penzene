@@ -30,22 +30,18 @@
 #include <numeric>
 
 // Publisher values are physical points, converted once to model coordinates below.
-// Model units per point for a style's native values (bond length / 14.4 undone).
-constexpr double kJdp = kBondLength / 14.17, kRsc = kBondLength / 12.2;
 
 const std::vector<DrawingStyle>& builtInDrawingStyles() {
     static const std::vector<DrawingStyle> styles = [] {
         std::vector<DrawingStyle> out{
             // ACS 1996 stationery and Revvity's published settings, in physical points.
-            {"ACS 1996", 14.4, 0.6, 2.0, 3.0, 2.5, 0.18, 0, "Arial", QFont::Normal, 10, 1.6},
-            // JDPReport.cds; convert its real-point dimensions to model coordinates once.
-            {"JDP", 14.17, 0.879 * kJdp, 1.814 * kJdp, 1.5 * 1.814 * kJdp, 1.814 * kJdp,
-             0.18, 0, "IBM Plex Sans", QFont::Light, 10 * kJdp, 1.162 * kJdp},
-            // Current RSC author instructions give these point values, including stereo width.
-            {"RSC", 12.2, 0.5 * kRsc, 1.6 * kRsc, 1.6 * kRsc, 1.8 * kRsc,
-             0.20, 0, "Helvetica", QFont::Normal, 7 * kRsc, 1.25 * kRsc}
-        };
-        out.back().snapAngle = 15;
+            {"ACS 1996", 14.4, 0.6, 2.0, 3.0, 2.5, 0.18, 0, "Arial", QFont::Normal, 10, 1.6}};
+        // JDPReport.cds
+        out.push_back(modelStyle({"JDP", 14.17, 0.879, 1.814, 1.5 * 1.814, 1.814, 0.18, 0, 1.162, "IBM Plex Sans", 300, 10}));
+        // Current RSC author instructions give these point values, including stereo width.
+        StyleSettings rsc{"RSC", 12.2, 0.5, 1.6, 1.6, 1.8, 0.20, 0, 1.25, "Helvetica", 400, 7};
+        rsc.snapAngle = 15;
+        out.push_back(modelStyle(rsc));
         // Final-size publisher settings; sources and editorial conventions are in docs/journal-styles.md.
         StyleSettings nature{"Nature", 10.8, 0.021 * 72 / 2.54, 0.055 * 72 / 2.54, 1.5 * 0.055 * 72 / 2.54,
                              0.06 * 72 / 2.54, 0.18, 0, 0.042 * 72 / 2.54, "Helvetica", 400, 6};
@@ -827,7 +823,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
 
     // A bold line ends flat, so at a skeletal atom fill the bevel to each other bond there, as a pen
     // joins a polyline: no notch at ring corners (#217). Labels keep their clearance.
-    if (b.stereo != BondStereo::Bold || (b.order == 2 && doubleBondSide(doc, b, at) == 0) || b.order >= 3) return;
+    if (b.stereo != BondStereo::Bold || !onAxis(b)) return;
     p.save();
     p.setPen(Qt::NoPen);
     p.setBrush(pen.color());
@@ -1532,8 +1528,6 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
         p.setPen(QPen(style.ink, lineWidth));
         auto value = [](double v, int spheres, int decimals) { return (spheres < 3 ? "~" : "") + QString::number(v, 'f', decimals); };
         // The widest gap between the atom's bonds; at a branch or ring fusion, the gap facing out of the molecule.
-        QPointF middle;
-        for (const Atom& a : doc.atoms) middle += a.pos / double(doc.atoms.size());
         auto shiftDirection = [&](int i) {
             const auto nbs = neighbors(doc, bondsAt, i);
             if (nbs.size() < 3) return doc.awayDirection(i);

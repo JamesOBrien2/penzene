@@ -5,11 +5,8 @@
 **Format → Drawing Style** sets a document's style. Exports
 come out at the style's real size.
 
-| Style | Bond length | Line | Bold | Double-bond gap | Font |
-|---|---|---|---|---|---|
-| ACS 1996 (default) | 14.4 pt | 0.6 pt | 2.0 pt | 18% | Arial 10 pt |
-| JDP | 14.17 pt (0.5 cm) | 0.879 pt | 1.814 pt | 18% | IBM Plex Sans Light 10 pt |
-| RSC | 12.2 pt | 0.5 pt | 1.6 pt | 20% | Helvetica 7 pt |
+ACS 1996 is the default. [Journal drawing styles](journal-styles.md) lists the measurements
+of all six presets.
 
 Preferences sets the style for new documents.
 
