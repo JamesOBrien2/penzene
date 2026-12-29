@@ -62,6 +62,7 @@
 #include <QTreeWidget>
 #include <QFileInfo>
 #include <QPrinter>
+#include <QProcess>
 #include <QClipboard>
 #include <QMimeData>
 #include <qpa/qwindowsysteminterface.h>
@@ -6111,6 +6112,58 @@ TEST_CASE("caffeine drawn with hotkeys, as the keyboard tutorial shows") {
         REQUIRE(list.open(QIODevice::WriteOnly | QIODevice::Text));
         list.write((captions.join('\n') + '\n').toUtf8());
     }
+}
+
+// The app's exit code and all it printed.
+static std::pair<int, QString> runApp(const QStringList& args) {
+    QProcess app;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("QT_QPA_PLATFORM", "offscreen");
+    app.setProcessEnvironment(env);
+    app.setProcessChannelMode(QProcess::MergedChannels);
+    app.start(PENZENE_BINARY, args);
+    REQUIRE(app.waitForFinished(60000));
+    REQUIRE(app.exitStatus() == QProcess::NormalExit);
+    return {app.exitCode(), QString::fromLocal8Bit(app.readAll())};
+}
+
+TEST_CASE("command line: a mistake is named, with a failing exit") {
+    QTemporaryDir dir;
+    const QString out = dir.filePath("x.svg"), gone = dir.filePath("nothing-here");
+    struct Case { QStringList args; int exit; QString says; };
+    for (const auto& c : {
+             Case{{"--render", QString(PENZENE_TEST_DATA) + "/broken.smi", out}, 1, "could not read broken"},  // #363
+             Case{{"--render", "CCO", "--out", dir.path(), "--drawing-style", "RCS"}, 2, "no drawing style \"RCS\"; choose from ACS 1996"},
+             Case{{"--render", "CCO", "--out", dir.path(), "--format", "jpg"}, 2, "no format \"jpg\""},
+             Case{{"--render", gone + ".mol", out}, 1, "no such file " + gone + ".mol"},
+             Case{{"--render", "CCO", gone + "/x.svg"}, 1, "could not write " + gone},  // not blaming the structure
+             Case{{"--descriptors", gone + ".mol"}, 1, "no such file " + gone + ".mol"},
+             Case{{"--descriptors", gone + ".svg"}, 1, "no such file " + gone + ".svg"},
+             Case{{"--descriptors", "CCO", "--columns", "mass"}, 2, "no column \"mass\""}}) {
+        const auto [exit, said] = runApp(c.args);
+        INFO(c.args.join(' ').toStdString() << "\n" << said.toStdString());
+        CHECK(exit == c.exit);
+        CHECK(said.contains(c.says));
+    }
+}
+
+TEST_CASE("command line: --drawing-style and --clean change the drawing") {
+    QTemporaryDir dir;
+    const QString in = QString(PENZENE_TEST_DATA) + "/aspirin.mol", out = dir.filePath("aspirin.svg");
+    auto rendered = [&](const QStringList& options) {
+        const auto [exit, said] = runApp(QStringList{"--render", in, "--out", dir.path()} + options);
+        INFO(said.toStdString());
+        REQUIRE(exit == 0);
+        const auto doc = chem::readFile(out);
+        REQUIRE(doc);
+        return *doc;
+    };
+    const Document plain = *chem::readFile(in), styled = rendered({"--drawing-style", "RSC"}), clean = rendered({"--clean"});
+    CHECK(styled.style == "RSC");
+    CHECK(styled.atoms == plain.atoms);
+    CHECK(clean.style != "RSC");
+    CHECK(clean.atoms == chem::clean2D(plain).atoms);
+    CHECK(clean.atoms != plain.atoms);
 }
 
 TEST_CASE("Open says which records of a library it couldn't read (#584)") {

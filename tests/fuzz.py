@@ -100,7 +100,10 @@ for ab in ["Me", "Et", "iPr", "tBu", "Ph", "OMe", "NO2", "CF3", "CN", "CO2Me", "
         note("Clean expanded an abbreviation", ab, True)
 
 if args.samples:
-    for f in sorted(glob.glob(os.path.join(args.samples, "*.cdxml"))):
+    samples = sorted(glob.glob(os.path.join(args.samples, "*.cdxml")))
+    if not samples:
+        sys.exit(f"no .cdxml files in {args.samples}")
+    for f in samples:
         try:
             pz.read(f).to_svg()
         except Exception as e:  # noqa: BLE001

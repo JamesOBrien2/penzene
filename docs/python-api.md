@@ -4,6 +4,19 @@ Generated from the `penzene` module's docstrings. A guide with examples: [Python
 
 ## Functions
 
+### `combinations(sites: dict[str, list[str]]) -> Iterator[dict[str, str]]`
+
+Every assignment that takes one fragment for each site, from a list per site:
+``combinations({"R1": ["Me", "OMe"], "R2": ["Cl", "H"]})`` gives four, for write_library. (since 2.0)
+
+### `drawing_styles() -> list[str]`
+
+The drawing style names Document.style takes. (since 0.4)
+
+### `from_json(json: str) -> Document`
+
+A Document from .penz JSON (as to_json writes). (since 0.4)
+
 ### `from_smiles(smiles: str) -> Document`
 
 A structure from SMILES, laid out in 2D. (since 0.4)
@@ -12,14 +25,6 @@ A structure from SMILES, laid out in 2D. (since 0.4)
 
 Open a file: .penz, MOL, ChemDraw .cdxml/.cdx, .rxn, a Penzene SVG/PNG, or every record of an SDF, .smi or .inchi file laid out as a grid; records that can't be read are left out with a UserWarning naming them, as are a .penz file's pages after the first. (since 0.4)
 
-### `from_json(json: str) -> Document`
-
-A Document from .penz JSON (as to_json writes). (since 0.4)
-
-### `drawing_styles() -> list[str]`
-
-The drawing style names Document.style takes. (since 0.4)
-
 ### `write_library(scaffold: Document, assignments: Iterable[Mapping[str, str]], path: str) -> list[tuple[int, str]]`
 
 An SDF file of the scaffold with its R sites filled in, one record per assignment, written as each is
@@ -27,11 +32,6 @@ read so a long table never sits in memory. An assignment maps sites ("R1", or 1)
 Document.substitute takes them; its other keys (an ID, a name) are metadata. Every key is kept as a
 data field of the record. Rows from ``csv.DictReader`` work as they are, or combinations() makes
 them. Returns the assignments that made no record, as (row, reason), rows counted from 1. (since 2.0)
-
-### `combinations(sites: dict[str, list[str]]) -> Iterator[dict[str, str]]`
-
-Every assignment that takes one fragment for each site, from a list per site:
-``combinations({"R1": ["Me", "OMe"], "R2": ["Cl", "H"]})`` gives four, for write_library. (since 2.0)
 
 
 ## Document
