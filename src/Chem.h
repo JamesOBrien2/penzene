@@ -62,12 +62,10 @@ struct Reaction {
     std::vector<Document> reactants, agents, products;
 };
 std::vector<Reaction> reactionsOf(const Document& doc);    // one per reaction arrow, in reading order
-std::optional<Reaction> reactionOf(const Document& doc);  // the first; nullopt without a reaction arrow
 std::string toReactionSmiles(const Reaction& r);           // reactants>agents>products; empty if any molecule is invalid
 std::string toReactionSmiles(const std::vector<Reaction>& steps);  // one line per step; empty if any molecule is invalid
 std::string toRxn(const Reaction& r);                      // MDL Rxnfile (V2000)
 std::string toRdf(const std::vector<Reaction>& steps);     // MDL RD file: one Rxnfile per step
-Document layoutReaction(const std::vector<Reaction>& steps);  // the steps left to right, as one scheme
 std::optional<Document> fromReactionSmiles(const std::string& smiles);
 bool isReactionSmiles(const std::string& smiles);  // has a reaction's >, not only dative bonds' ->
 std::optional<Document> fromRxn(const std::string& text);
@@ -148,7 +146,6 @@ std::vector<AtomInfo> atomInfo(const Document& doc);
 
 // Abbreviations (Me, OMe, Boc…): drawn as a label, expanded for chemistry.
 std::optional<Atom> abbreviationHead(const QString& label);  // attaching atom; nullopt if unknown
-QStringList abbreviations();
 // Replaces `atom` with the first atom of `smiles` (or an abbreviation) and lays
 // the rest out away from its bonds. New atoms are appended, so indices stay valid.
 bool attach(Document& doc, int atom, const std::string& smilesOrAbbreviation);
@@ -164,8 +161,6 @@ std::vector<int> rSites(const Document& doc);  // their numbers, sorted, each on
 Document substitute(const Document& scaffold, const std::map<int, std::string>& fragments);
 // Abbreviations drawn out in full; owner[i]: the drawing's atom that atom i is, or came from.
 Document expanded(const Document& doc, std::vector<int>* owner = nullptr);
-// Fischer crossings and Haworth rings redrawn with the wedges they mean (chemistry uses this).
-Document projectionsAsWedges(const Document& doc);
 
 // NMR (#403). HOSE codes (Bremser, written as CDK writes them), H-suppressed: codes[atom][s - 1] is
 // the atom's code to s spheres, s = 1…maxSpheres; hydrogens get none. Empty if the MOL block can't be read.

@@ -65,7 +65,6 @@ double circumradius(int n);  // of a ring with standard bonds
 std::vector<int> ringAt(Document& doc, QPointF centre, int n, bool aromatic);
 std::vector<int> ringOnAtom(Document& doc, int atom, int n, bool aromatic);
 void ringOnBond(Document& doc, int bond, int n, bool aromatic);
-void chairOnBond(Document& doc, int bond, int edge);
 void straightenSp(Document& doc, int bond);
 // Fuses each (keep, drop) pair: drop's bonds and ring fills move to keep, then
 // drop is removed. Duplicate and self bonds are dropped (the higher order wins).

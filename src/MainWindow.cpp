@@ -18,7 +18,6 @@
 
 #include <QAccessibleWidget>
 #include <QActionGroup>
-#include <QButtonGroup>
 #include <QTextBrowser>
 #include <QNetworkReply>
 #include <QNetworkAccessManager>
@@ -83,7 +82,6 @@
 #include <QMimeData>
 #include <QDropEvent>
 #include <QStatusBar>
-#include <QStackedWidget>
 #include <QToolBar>
 #include <QFontDatabase>
 #include <QUndoStack>
@@ -369,12 +367,11 @@ static QString uiStyle(const Theme& t) {
         QMenu::item { padding: 5px 20px; border-radius: 6px; }
         QToolBar#tools { background: transparent; border: none; padding: 8px 4px; }
         QFrame#toolCard { background: %2; border: 1px solid %3; border-radius: 14px; }
-        QFrame#toolDivider { background: %3; border: none; }
         QToolBar#tools QToolButton, QFrame#toolFlyout QToolButton { color: %4; background: transparent; border: none; border-radius: 8px; padding: 5px; }
         QToolBar#tools QToolButton:hover, QToolBar#tools QToolButton:checked,
         QFrame#toolFlyout QToolButton:hover, QFrame#toolFlyout QToolButton:checked { background: %7; }
         QToolBar#tools QToolButton:focus, QFrame#toolFlyout QToolButton:focus { border: 2px solid %6; }
-        QToolBar#tools QToolButton::menu-button, QFrame#toolFlyout QToolButton::menu-button { background: transparent; border: none; width: 10px; }
+        QFrame#toolFlyout QToolButton::menu-button { background: transparent; border: none; width: 10px; }
         QCheckBox::indicator { width: 14px; height: 14px; background: %2; border: 1px solid %5; border-radius: 4px; }
         QCheckBox::indicator:checked { background: %6; border-color: %6; }
         QToolBar#tools QToolButton#railButton { color: %5; font-size: 11px; padding: 6px 4px 4px; min-width: 50px; }
@@ -1732,16 +1729,6 @@ void MainWindow::showWhatsNew() {
     showWhatsNewDialog(this, f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(), PENZENE_VERSION);
 }
 
-void MainWindow::maybeShowWhatsNew() {
-    QSettings settings;
-    const QString last = settings.value("lastVersion").toString();
-    settings.setValue("lastVersion", PENZENE_VERSION);
-    if (last.isEmpty() || !online::isNewer(PENZENE_VERSION, last)) return;  // fresh install, or not newer
-    QFile f(":/CHANGELOG.md");
-    if (f.open(QIODevice::ReadOnly) && !online::releaseNotes(QString::fromUtf8(f.readAll()), PENZENE_VERSION).isEmpty())
-        showWhatsNew();
-}
-
 void MainWindow::maybeCheckForUpdates() {
     QSettings settings;
     if (!settings.value("updates/auto", false).toBool()) return;
@@ -1888,7 +1875,6 @@ bool MainWindow::copy() {
 #ifdef Q_OS_MACOS
 // Qt only shows pasteboard types it has a converter for: ChemDraw's copies
 // carry binary CDX under this UTI, and PDF (Penzene's vector copy) has none built in.
-ChemDrawPasteboard::ChemDrawPasteboard() = default;
 QString ChemDrawPasteboard::mimeForUti(const QString& uti) const {
     if (uti == "com.adobe.pdf") return "application/pdf";
     if (uti == "public.png") return "image/png";
@@ -2225,20 +2211,18 @@ void MainWindow::buildFormatToolbar() {
     bar->setObjectName("formatToolbar");
     bar->setMovable(false);
     qobject_cast<QVBoxLayout*>(centralWidget()->layout())->insertWidget(0, bar);
-    auto button = [&](const QString& name, const QString& label) {
+    auto button = [&](const QString& name) {
         auto* b = new QToolButton(bar);
         b->setObjectName(name);
-        b->setText(label);
-        b->setAccessibleName(label);
         b->setPopupMode(QToolButton::InstantPopup);
         bar->addWidget(b);
         return b;
     };
-    auto* colour = button("formatColour", tr("Colour"));
+    auto* colour = button("formatColour");
     colour->setMenu(colourMenu(colour,
         {Qt::black, QColor(0x30, 0x50, 0xF8), QColor(0xFF, 0x0D, 0x0D), QColor(0, 0x90, 0x30)},
         [this] { return canvas_->colour(); }, [this](QColor c) { canvas_->setColour(c); canvas_->colourSelection(); }, {}, tr("Automatic")));
-    auto* fill = button("formatFill", tr("Fill"));
+    auto* fill = button("formatFill");
     fill->setMenu(colourMenu(fill,
         {QColor(207, 227, 255), QColor(255, 214, 214), QColor(212, 240, 210), QColor(255, 236, 196)},
         [this] { return canvas_->fillColor(); }, [this](QColor c) { canvas_->setFillColor(c); canvas_->fillSelection(); }, {}, tr("None")));
@@ -2369,7 +2353,6 @@ void MainWindow::buildTools() {
     struct Group {
         QToolButton* railButton;
         QFrame* flyout;
-        QGridLayout* grid;
         QAction* last = nullptr;  // the tool a click on the rail button picks again
     };
     auto groups = std::make_shared<std::vector<Group>>();
@@ -2454,7 +2437,7 @@ void MainWindow::buildTools() {
         railGroup->addAction(railAction);
         icons_.push_back({railAction, icon});
         const int index = int(groups->size());
-        groups->push_back({railButton(railAction, name), fly, frame->grid});
+        groups->push_back({railButton(railAction, name), fly});
         connect(railAction, &QAction::triggered, this, [groups, index, showFlyout] {
             (*groups)[index].railButton->defaultAction()->setChecked(true);
             if (auto* last = (*groups)[index].last) last->trigger();
