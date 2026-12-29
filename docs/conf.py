@@ -12,8 +12,8 @@ myst_enable_extensions = ["colon_fence"]
 
 html_theme = "furo"
 html_title = "Penzene"
-html_logo = "_static/logo.svg"
-html_favicon = "_static/logo.svg"
+html_logo = "../resources/logo.svg"
+html_favicon = "../resources/logo.svg"
 html_static_path = ["_static"]
 html_css_files = ["penzene.css"]
 html_theme_options = {
@@ -55,8 +55,6 @@ html_theme_options = {
         "color-admonition-title-background--note": "#0B3B30",
     },
 }
-copybutton_prompt_text = r"\$ |>>> "
-copybutton_prompt_is_regexp = True
 
 # ```{feature} icon-name
 # :title: Formula and mass

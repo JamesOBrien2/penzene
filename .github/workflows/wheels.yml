@@ -74,26 +74,12 @@ jobs:
           pixi run python -m pip install -q delvewheel
           # No mangling: the offscreen plugin must find the same Qt DLLs by name.
           pixi run delvewheel repair --no-mangle-all -w wheelhouse --add-path "$(pwd -W)/rdkit-prefix/lib;$(pwd -W)/.pixi/envs/default/Library/bin" dist/*.whl
-      - run: ls -la wheelhouse
-        shell: bash
-      - name: Check license files
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          wheels = list(Path('wheelhouse').glob('*.whl'))
-          assert wheels, 'wheel missing'
-          for wheel in wheels:
-              with ZipFile(wheel) as archive:
-                  names = archive.namelist()
-                  assert any(name.endswith('.dist-info/licenses/LICENSE') for name in names), names
-                  assert any(name.endswith('.dist-info/licenses/THIRD_PARTY_LICENSES.md') for name in names), names
-          PY
-      - name: No RDKit ChemDraw library (#233)
+      - name: Licences, and no RDKit ChemDraw library (#233)
         shell: bash
         run: |
           mkdir unpacked && for w in wheelhouse/*.whl; do python -m zipfile -e "$w" unpacked/; done
+          test -s unpacked/*.dist-info/licenses/LICENSE
+          test -s unpacked/*.dist-info/licenses/THIRD_PARTY_LICENSES.md
           bash cmake/check-no-chemdraw.sh unpacked
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
