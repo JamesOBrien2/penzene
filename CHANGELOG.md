@@ -6,6 +6,8 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Clean keeps an η-bound metal's distance and direction from its ligands, instead of moving it closer each time until it sat on the ring.
+- Rotating an η complex in 3D keeps its ligands face-on to the metal, and a sandwich straight, instead of dropping the metal onto the ring.
 - Metal complexes read from SMILES or cleaned: chelates (en, dppe, oxalate, terpyridine, salen, porphyrin) close their rings at normal bond lengths instead of crossing them or stretching the metal's bonds up to 13 times, as those to an alkyl such as CC[Mg]Br were too.
 - An alkenyl on a metal, as in [Mg](Br)/C=C/C, is drawn with its E/Z instead of straight.
 - Typing NH3 or OH2 on a metal's O⁻ replaces the charge too.
