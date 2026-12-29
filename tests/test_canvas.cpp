@@ -201,6 +201,13 @@ struct Fixture : App {
         moveMouse(canvas, at(to), mods);
         QTest::mouseRelease(canvas.viewport(), Qt::LeftButton, mods, at(to));
     }
+    void doubleClick(QPointF scene) {  // as Qt sends it: press, release, double-click, release
+        click(scene);
+        const QPoint p = at(scene);
+        QMouseEvent twice(QEvent::MouseButtonDblClick, p, canvas.viewport()->mapToGlobal(p), Qt::LeftButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas.viewport(), &twice);
+        QTest::mouseRelease(canvas.viewport(), Qt::LeftButton, {}, p);
+    }
     void hover(QPointF scene) { moveMouse(canvas, at(scene), {}, Qt::NoButton); }
     void key(const QString& k) { QTest::keyClicks(canvas.viewport(), k); }
     const Document& doc() const { return canvas.document(); }
@@ -573,6 +580,66 @@ TEST_CASE("a TLC spot's Rf dragged away shows beside its spot again once let go 
     QTest::mouseRelease(f.canvas.viewport(), Qt::LeftButton, {}, away);
     CHECK(shot() == placed);
     CHECK(f.undo.count() == 1);
+}
+
+TEST_CASE("a compound number or an Rf typed over shows again when it is put back") {
+    Fixture f;
+    Document plate;
+    plate.arrows = {{{0, 0}, {60, 100}, ArrowKind::Box}, {{0, 10}, {60, 10}, ArrowKind::Line}, {{0, 90}, {60, 90}, ArrowKind::Line},
+                    {{20, 45}, {30, 55}, ArrowKind::Ellipse}};
+    plate.arrows[0].plate = true;
+    f.canvas.commit(plate, "Plate");
+    const Document spot = f.doc();
+    f.canvas.setDocumentSilently(*chem::fromSmiles("CCO"));
+    f.canvas.numberCompounds();
+    for (const Document& d : {spot, Document(f.doc())}) {
+        f.canvas.setDocumentSilently(d);
+        REQUIRE(f.doc().texts.size() == 1);
+        f.canvas.setTool(Canvas::Tool::Text);
+        auto shot = [&] { return f.canvas.grab().toImage(); };
+        f.hover({-100, -100});
+        const QImage before = shot();
+        const int steps = f.undo.count();
+        const QRectF box = textPath(d.texts[0], documentStyle(d)).boundingRect();
+        f.click(box.center());
+        auto* editor = f.canvas.findChild<QPlainTextEdit*>();
+        REQUIRE(editor);
+        editor->setPlainText(d.texts[0].text == "1" ? "7" : "0.90");
+        f.canvas.commitTextEditor();
+        f.hover({-100, -100});
+        CHECK(f.doc() == d);
+        CHECK(f.undo.count() == steps);
+        CHECK(shot() == before);
+    }
+}
+
+TEST_CASE("two quick clicks count as two for the drawing tools") {
+    Fixture f;
+    f.canvas.setDocumentSilently(*chem::fromSmiles("CN"));
+    f.canvas.setTool(Canvas::Tool::ChargePlus);
+    f.doubleClick(f.doc().atoms[1].pos);
+    CHECK(f.doc().atoms[1].charge == 2);
+    CHECK(f.undo.count() == 2);
+    f.canvas.setDocumentSilently(*chem::fromSmiles("CC"));
+    f.canvas.setTool(Canvas::Tool::Bond);
+    f.doubleClick((f.doc().atoms[0].pos + f.doc().atoms[1].pos) / 2);
+    CHECK(f.doc().bonds[0].order == 3);
+}
+
+TEST_CASE("a double-click or Space takes in the ring of a variable attachment") {
+    Fixture f;
+    f.canvas.setDocumentSilently(*chem::fromSmiles("c1ccccc1"));
+    f.canvas.setSelection({0, 1});
+    f.canvas.variableAttachment();
+    f.canvas.setTool(Canvas::Tool::Select);
+    const QPointF methyl = f.doc().atoms[7].pos;
+    f.canvas.setSelection({});
+    f.doubleClick(methyl);
+    CHECK(f.canvas.selection().size() == 8);
+    f.canvas.setSelection({});
+    f.hover(methyl);
+    f.key(" ");
+    CHECK(f.canvas.selection().size() == 8);
 }
 
 TEST_CASE("the selection's tint is even: overlaps merge without holes, and things apart keep outlines of their own") {

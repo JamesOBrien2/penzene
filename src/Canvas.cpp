@@ -414,8 +414,8 @@ void Canvas::commit(const Document& next, const QString& text) {
         Text& t = after.texts[k];
         t.pos.rx() -= textPath(t, documentStyle(after)).boundingRect().center().x() - t.pos.x();
     }
-    if (after == doc_ && !(shown_ == doc_)) refresh();  // a live drag that changes nothing: an Rf's label goes back (#783)
-    if (after == doc_) return;  // nothing changed: no undo step, and the file stays clean
+    // Nothing changed: no undo step, and the file stays clean. A label dragged or typed over goes back (#783).
+    if (after == doc_) return refresh();
     const KeptDocument before(doc_, kept_);
     kept_ = KeptDocument(after, before);
     // Text still being typed isn't in next: kept aside from the replacement, it then follows as its own step.
@@ -1487,20 +1487,12 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
 }
 
 void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
-    if (tool_ != Tool::Select && tool_ != Tool::Rotate3D) return QGraphicsView::mouseDoubleClickEvent(e);
+    if (tool_ != Tool::Select && tool_ != Tool::Rotate3D) return mousePressEvent(e);  // the second of two quick clicks
     int start = atomAt(mapToScene(e->pos()));
     if (int t = textAt(mapToScene(e->pos())); start < 0 && t >= 0) return editText(t);
     if (start < 0) return;
-    // Select the whole connected fragment.
-    QSet<int> seen{start};
-    std::vector<int> stack{start};
-    while (!stack.empty()) {
-        int i = stack.back();
-        stack.pop_back();
-        for (int nb : doc_.neighbors(i))
-            if (!seen.contains(nb)) seen.insert(nb), stack.push_back(nb);
-    }
-    setSelection(seen);
+    const auto molecule = moleculeOf(doc_, start);
+    setSelection({molecule.begin(), molecule.end()});
     selectGroups();
 }
 
@@ -1810,23 +1802,6 @@ std::vector<int> Canvas::atomsOfSelection() const {
     std::vector<int> out;
     for (int i = 0; i < int(doc_.atoms.size()); ++i)
         if (selectedAtoms_.isEmpty() || selectedAtoms_.contains(i)) out.push_back(i);
-    return out;
-}
-
-std::vector<int> Canvas::moleculesOfSelection() const {
-    std::vector<int> out;
-    std::vector<bool> seen(doc_.atoms.size());
-    std::vector<int> stack;
-    for (int i = 0; i < int(doc_.atoms.size()); ++i)
-        if (selectedAtoms_.isEmpty() || selectedAtoms_.contains(i)) stack.push_back(i), seen[i] = true;
-    while (!stack.empty()) {
-        const int i = stack.back();
-        stack.pop_back();
-        out.push_back(i);
-        for (int nb : doc_.neighbors(i))
-            if (!seen[nb]) seen[nb] = true, stack.push_back(nb);
-    }
-    std::sort(out.begin(), out.end());
     return out;
 }
 
@@ -2370,18 +2345,10 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
         return setSelection({});
     }
     if ((hoverAtom_ >= 0 || hoverBond_ >= 0) && t == " ") {
-        const int from = hoverAtom_ >= 0 ? hoverAtom_ : doc_.bonds[hoverBond_].a;
-        QSet<int> molecule{from};
-        std::vector<int> stack{from};
-        while (!stack.empty()) {
-            const int i = stack.back();
-            stack.pop_back();
-            for (int nb : doc_.neighbors(i))
-                if (!molecule.contains(nb)) molecule.insert(nb), stack.push_back(nb);
-        }
+        const auto molecule = moleculeOf(doc_, hoverAtom_ >= 0 ? hoverAtom_ : doc_.bonds[hoverBond_].a);
         hoverAtom_ = hoverBond_ = -1;
         emit toolKey(" ");  // the Select tool, as ChemDraw's marquee
-        return setSelection(molecule);
+        return setSelection({molecule.begin(), molecule.end()});
     }
     if (t == "G" && (hoverAtom_ >= 0 || hoverBond_ >= 0)) {  // the hotspot's atom or bond added to the selection
         QSet<int> atoms = selectedAtoms_;
