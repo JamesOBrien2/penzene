@@ -6,6 +6,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Metal complexes read from SMILES or cleaned: chelates (en, dppe, oxalate, terpyridine, salen, porphyrin) close their rings at normal bond lengths instead of crossing them or stretching the metal's bonds up to 13 times, as those to an alkyl such as CC[Mg]Br were too.
+- An alkenyl on a metal, as in [Mg](Br)/C=C/C, is drawn with its E/Z instead of straight.
+- Typing NH3 or OH2 on a metal's O⁻ replaces the charge too.
 - Replacing an R site from Python keeps the fragment's stereochemistry: a stereocentre or E/Z double bond at its attachment point could come out inverted or undefined.
 - An E/Z double bond next to a stereocentre's wedge keeps its geometry in SMILES, instead of being written as undefined.
 - Remove Explicit Hydrogens keeps a metal's hydrides, which it deleted, and hydrogens typed on a ligand (NH₃ in cisplatin) are no longer counted twice once they are drawn.

@@ -777,27 +777,72 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
         if (best.empty()) continue;  // an incomplete or unsupported tag keeps RDKit's depiction
         std::set<int> ligands;
         for (int donor : donors) ligands.insert(membership[donor]);
+        auto alkenyl = [&](int donor) {
+            for (const auto* b : mol.atomBonds(mol.getAtomWithIdx(donor)))
+                if (b->getStereo() > RDKit::Bond::STEREOANY) return true;
+            return false;
+        };
+        // The ligand's atoms in order, then the metal bonded to its donors.
+        auto around = [&](const std::vector<int>& atoms) {
+            RWMol out(mol);
+            out.getAtomWithIdx(metal)->setChiralTag(RDKit::Atom::CHI_UNSPECIFIED);
+            std::vector<unsigned> order(atoms.begin(), atoms.end());
+            order.push_back(metal);
+            const std::set<unsigned> kept(order.begin(), order.end());
+            for (unsigned i = 0; i < mol.getNumAtoms(); ++i)
+                if (!kept.contains(i)) order.push_back(i);
+            std::unique_ptr<RDKit::ROMol> sorted(RDKit::MolOps::renumberAtoms(out, order));
+            out = RWMol(*sorted);
+            for (unsigned i = out.getNumAtoms(); i-- > kept.size();) out.removeAtom(i);
+            out.updatePropertyCache(false);
+            RDKit::MolOps::fastFindRings(out);
+            return out;
+        };
+        // Turns a ligand laid out with the metal (its last atom) so its donors point to their sites,
+        // mirrored if that fits better, and moves it outward as the coordination sphere grows.
+        auto fit = [&](RDKit::Conformer& conf, int metalAt, const std::map<int, QPointF>& donorSites, QPointF outward, double radius) {
+            const auto origin = conf.getAtomPos(metalAt);
+            double c[2] = {}, sn[2] = {};
+            for (const auto& [donor, target] : donorSites)
+                for (int mirrored : {0, 1}) {
+                    const auto v = conf.getAtomPos(donor) - origin;
+                    const double y = mirrored ? -v.y : v.y;
+                    c[mirrored] += v.x * target.x() + y * target.y();
+                    sn[mirrored] += v.x * target.y() - y * target.x();
+                }
+            const int m = std::hypot(c[1], sn[1]) > std::hypot(c[0], sn[0]) + 1e-6;
+            const double angle = std::atan2(sn[m], c[m]);
+            const QPointF away = std::hypot(outward.x(), outward.y()) > 0.1 ? unit(outward) * (radius - 1.5) : QPointF();
+            for (unsigned i = 0; i < conf.getNumAtoms(); ++i) {
+                const auto v = conf.getAtomPos(i) - origin;
+                const double y = m ? -v.y : v.y;
+                conf.setAtomPos(i, {v.x * std::cos(angle) - y * std::sin(angle) + away.x(),
+                                    v.x * std::sin(angle) + y * std::cos(angle) + away.y(), 0});
+            }
+        };
         auto place = [&](double radius, double ligandScale) {
             mol.getConformer().setAtomPos(metal, {0, 0, 0});
             for (int f : ligands) {
                 RWMol ligand(*fragments[f]);
                 ligand.updatePropertyCache(false);
                 RDKit::MolOps::fastFindRings(ligand);
-                RDGeom::INT_POINT2D_MAP constraints;
+                std::map<int, QPointF> constraints;  // where its donors go, by their number in the ligand
                 std::vector<int> eta;
                 QPointF outward, etaTarget;
                 for (int i = 0; i < n; ++i) {
                     if (membership[donors[i]] != f) continue;
                     const int local = int(std::find(mapping[f].begin(), mapping[f].end(), donors[i]) - mapping[f].begin());
                     const QPointF target = sites[best[i]] * (radius / ligandScale);
-                    if (attachments[i].size() == 1) constraints[local] = RDGeom::Point2D(target.x(), target.y());
+                    if (attachments[i].size() == 1) constraints[local] = target;
                     else eta = attachments[i], etaTarget = sites[best[i]] * ((radius + 0.75) / ligandScale);
                     outward += sites[best[i]];
                 }
+                // A chelate, or an alkenyl whose E/Z is told by the metal, is laid out with the metal in place.
+                const bool withMetal = constraints.size() > 1 || (constraints.size() == 1 && alkenyl(mapping[f][constraints.begin()->first]));
+                if (withMetal) ligand = around(mapping[f]);
                 RDDepict::Compute2DCoordParameters params;
-                params.forceRDKit = constraints.size() < 2;
-                params.useRingTemplates = constraints.size() < 2;
-                if (constraints.size() > 1) params.coordMap = &constraints;
+                params.forceRDKit = true;
+                params.useRingTemplates = true;
                 RDDepict::compute2DCoords(ligand, params);
                 auto& conf = ligand.getConformer();
                 for (unsigned i = 0; i < ligand.getNumAtoms(); ++i) conf.getAtomPos(i) *= ligandScale;
@@ -812,6 +857,8 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                     centroid /= double(eta.size());
                     for (unsigned i = 0; i < ligand.getNumAtoms(); ++i)
                         conf.getAtomPos(i) += RDGeom::Point3D(etaTarget.x(), etaTarget.y(), 0) - centroid;
+                } else if (withMetal) {
+                    fit(conf, int(mapping[f].size()), constraints, outward, radius);
                 } else if (constraints.size() == 1) {
                     const auto [donor, target] = *constraints.begin();
                     const auto origin = conf.getAtomPos(donor);
@@ -820,30 +867,15 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                     const double rotation = std::atan2(outward.y(), outward.x()) - std::atan2(direction.y(), direction.x());
                     for (unsigned i = 0; i < ligand.getNumAtoms(); ++i) {
                         const auto v = conf.getAtomPos(i) - origin;
-                        conf.setAtomPos(i, {target.x + v.x * std::cos(rotation) - v.y * std::sin(rotation),
-                                           target.y + v.x * std::sin(rotation) + v.y * std::cos(rotation), 0});
+                        conf.setAtomPos(i, {target.x() + v.x * std::cos(rotation) - v.y * std::sin(rotation),
+                                           target.y() + v.x * std::sin(rotation) + v.y * std::cos(rotation), 0});
                     }
-                } else if (constraints.size() == 2) {
-                    const auto a = constraints.begin()->second, b = std::next(constraints.begin())->second;
-                    const QPointF middle((a.x + b.x) / 2, (a.y + b.y) / 2), axis = unit(QPointF(b.x - a.x, b.y - a.y));
-                    QPointF centroid;
-                    for (unsigned i = 0; i < ligand.getNumAtoms(); ++i) {
-                        const auto& p = conf.getAtomPos(i);
-                        centroid += QPointF(p.x, p.y) - middle;
-                    }
-                    if (QPointF::dotProduct(centroid, outward) < 0)
-                        for (unsigned i = 0; i < ligand.getNumAtoms(); ++i) {
-                            const auto p = conf.getAtomPos(i);
-                            const QPointF v = QPointF(p.x, p.y) - middle;
-                            const QPointF reflected = middle + 2 * QPointF::dotProduct(v, axis) * axis - v;
-                            conf.setAtomPos(i, {reflected.x(), reflected.y(), 0});
-                        }
                 }
                 for (size_t i = 0; i < mapping[f].size(); ++i) mol.getConformer().setAtomPos(mapping[f][i], conf.getAtomPos(i));
             }
         };
         // Increase the coordination sphere, leaving ligand depiction to RDKit.
-        // ponytail: cap retries at 20 Å; exceptionally large chelates need a geometry optimizer.
+        // Retries stop at 20 Å: exceptionally large chelates need a geometry optimizer.
         double ligandScale = 1;
         for (double radius = 1.5; ; radius += 0.25) {
             place(radius, ligandScale);
@@ -852,12 +884,14 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
             for (size_t i = 0; i < component.size(); ++i)
                 for (size_t j = i + 1; j < component.size(); ++j) {
                     const int a = component[i], b = component[j];
+                    // An unlabelled atom's box is null, which a margin would make a real one at the origin.
+                    const bool overlap = !boxes[a].isEmpty() && boxes[a].adjusted(-0.1, -0.1, 0.1, 0.1).intersects(boxes[b]);
                     if (membership[a] == membership[b]) {
-                        if (boxes[a].adjusted(-0.1, -0.1, 0.1, 0.1).intersects(boxes[b]) &&
+                        if (overlap &&
                             (!mol.getBondBetweenAtoms(metal, a) || !mol.getBondBetweenAtoms(metal, b))) crowdedLigand = true;
                         continue;
                     }
-                    if (boxes[a].adjusted(-0.1, -0.1, 0.1, 0.1).intersects(boxes[b]) ||
+                    if (overlap ||
                         (mol.getConformer().getAtomPos(a) - mol.getConformer().getAtomPos(b)).length() < 0.65)
                         collision = true;
                 }

@@ -4010,6 +4010,51 @@ TEST_CASE("metal coordination sites and Clean keep the drawing's topology (#618)
     }
 }
 
+TEST_CASE("chelates, alkyls and alkenyls on a metal are laid out at bond length") {
+    for (const char* smiles : {"Cl[Pt]1(Cl)NCCN1", "O=C1O[Pt](N)(N)OC1=O", "CC[Mg]Br", "CCC[Zn]CC", "C/C=C/[Pd](Cl)[P](C)(C)C",
+                               "C1CN2=Cc3ccccc3O[Ni]24Oc2ccccc2C=N14", "Cl[Pt]12<-n3ccccc3-c3cccc(n->13)-c1ccccn->21"}) {
+        INFO(smiles);
+        const auto doc = chem::fromSmiles(smiles);
+        REQUIRE(doc);
+        for (const Document& d : {*doc, chem::clean2D(*doc)}) {
+            for (const auto& b : d.bonds) {
+                const double length = len(d.atoms[b.a].pos - d.atoms[b.b].pos);
+                CHECK(length > 0.8 * kBondLength);  // RDKit draws fused chelate rings a little tight
+                CHECK(length < 1.3 * kBondLength);
+            }
+            for (size_t i = 0; i < d.bonds.size(); ++i)
+                for (size_t j = i + 1; j < d.bonds.size(); ++j) {
+                    const auto &a = d.bonds[i], &b = d.bonds[j];
+                    if (a.a == b.a || a.a == b.b || a.b == b.a || a.b == b.b) continue;
+                    CHECK(QLineF(d.atoms[a.a].pos, d.atoms[a.b].pos).intersects(QLineF(d.atoms[b.a].pos, d.atoms[b.b].pos)) != QLineF::BoundedIntersection);
+                }
+        }
+    }
+}
+
+TEST_CASE("an alkenyl on a metal keeps its E/Z") {
+    const auto e = chem::fromSmiles("[Mg](Br)/C=C/C"), z = chem::fromSmiles("[Mg](Br)/C=C\\C");
+    REQUIRE((e && z));
+    CHECK(chem::toSmiles(*e) != chem::toSmiles(*z));
+    for (const auto& d : {*e, *z}) {
+        CHECK(chem::toSmiles(d).find('/') != std::string::npos);
+        CHECK(chem::toSmiles(chem::clean2D(d)) == chem::toSmiles(d));
+    }
+}
+
+TEST_CASE("a ligand label typed on a metal's charged atom replaces its charge") {
+    for (const char* label : {"NH3", "OH2"}) {
+        Document d;
+        d.addAtom({0, 0}, 26);
+        d.addAtom({kBondLength, 0}, 8);
+        d.atoms[1].charge = -1;
+        d.bonds = {{0, 1}};
+        REQUIRE(edit::applyLabel(d, 1, label, true));
+        CHECK(d.atoms[1].charge == 0);
+        CHECK_FALSE(chem::toSmiles(d).empty());
+    }
+}
+
 TEST_CASE("metal corpus labels keep clear of one another (#618)") {
     QFile f(QString(PENZENE_TEST_DATA) + "/metals.smi");
     REQUIRE(f.open(QIODevice::ReadOnly | QIODevice::Text));

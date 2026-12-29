@@ -761,7 +761,7 @@ bool applyLabel(Document& doc, int at, const QString& label, bool anyText) {
         const QString count = m.captured(1) + m.captured(4);
         const int h = count.isEmpty() ? 1 : count.toInt();
         if (z <= 1 || h > 8) return false;
-        a.z = z, a.isotope = 0, a.label.clear(), a.hydrogens = h;
+        a.z = z, a.charge = 0, a.isotope = 0, a.label.clear(), a.hydrogens = h;
         return true;
     };
     if (ligandOf(label)) return true;
