@@ -135,8 +135,7 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
         {layout, "superscriptOffset", QObject::tr("Superscript rise / cap height:"), &StyleSettings::superscriptOffset, -2, 2},
         {layout, "snapAngle", QObject::tr("Fixed angle increment:"), &StyleSettings::snapAngle, 1, 90}};
     std::vector<QDoubleSpinBox*> numbers;
-    for (size_t i = 0; i < measures.size(); ++i) {
-        const auto& m = measures[i];
+    for (const auto& m : measures) {
         auto* box = new NumberBox;
         box->setObjectName(m.key);
         box->setAccessibleName(m.label);
@@ -325,9 +324,7 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
         weight->setCurrentIndex(weight->findData(s.weight));
         editing = editable;
         for (auto* box : numbers) box->setEnabled(editable);
-        font->setEnabled(editable);
-        weight->setEnabled(editable);
-        for (QWidget* widget : std::initializer_list<QWidget*>{gapMode, italic, captionFont, captionWeight, captionItalic,
+        for (QWidget* widget : std::initializer_list<QWidget*>{font, weight, gapMode, italic, captionFont, captionWeight, captionItalic,
                                 chargesOnAtom, rGroupSuperscript, hideHydrogens, carbons, circles, aromatic}) widget->setEnabled(editable);
         name->setReadOnly(!editable || !original.isEmpty());  // Duplicate supplies a new name; saved names stay stable.
         save->setEnabled(editable);
@@ -414,15 +411,11 @@ void editDrawingStyles(QWidget* parent, const Document& document) {
     });
     QObject::connect(name, &QLineEdit::textChanged, &dialog, redraw);
     for (auto* box : numbers) QObject::connect(box, &QDoubleSpinBox::valueChanged, &dialog, redraw);
-    QObject::connect(font, &QComboBox::editTextChanged, &dialog, redraw);
-    QObject::connect(weight, &QComboBox::currentIndexChanged, &dialog, redraw);
+    for (auto* box : {font, captionFont}) QObject::connect(box, &QComboBox::editTextChanged, &dialog, redraw);
+    for (auto* box : {weight, captionWeight, carbons, circles, aromatic})
+        QObject::connect(box, &QComboBox::currentIndexChanged, &dialog, redraw);
     for (auto* box : {italic, captionItalic, chargesOnAtom, rGroupSuperscript, hideHydrogens})
         QObject::connect(box, &QCheckBox::toggled, &dialog, redraw);
-    QObject::connect(captionFont, &QComboBox::editTextChanged, &dialog, redraw);
-    QObject::connect(captionWeight, &QComboBox::currentIndexChanged, &dialog, redraw);
-    QObject::connect(carbons, &QComboBox::currentIndexChanged, &dialog, redraw);
-    QObject::connect(circles, &QComboBox::currentIndexChanged, &dialog, redraw);
-    QObject::connect(aromatic, &QComboBox::currentIndexChanged, &dialog, redraw);
     QObject::connect(gapMode, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
         if (loading) return;
         QSignalBlocker quiet(numbers[5]);

@@ -62,10 +62,10 @@ def public(cls):
 
 def member(owner, name, prefix=None):
     obj = getattr(owner, name)
-    doc = (getattr(obj, "__doc__", None) or "").strip()
+    doc = (obj.__doc__ or "").strip()
     title = f"{prefix}.{name}" if prefix else name
     if isinstance(inspect.getattr_static(owner, name), property):
-        return [f"### `{title}`", "", doc or "", ""]
+        return [f"### `{title}`", "", doc, ""]
     sig, _, rest = doc.partition("\n")  # nanobind puts the signature on the first line
     sig = sig.replace("penzene._penzene.", "")
     return [f"### `{sig if sig.startswith(name) else title}`", "", rest.strip(), ""]

@@ -120,7 +120,6 @@ JcampSpectrum spectrum(const Block& block, const Table& table) {
     if (incremental && (!n || (n > 1 && first == last) || (n == 1 && first != last))) fail(QT_TRANSLATE_NOOP("Jcamp", "Incremental data needs a valid sample count and X range."));
     const double dx = n > 1 ? (last - first) / double(n - 1) : 0;
     double previous = 0, previousDelta = 0;
-    Kind previousKind = Kind::Missing;
     bool checkpoint = false;
     auto append = [&](double x, double y) {
         if (out.points.size() >= maxSamples || (n && out.points.size() >= n)) fail(QT_TRANSLATE_NOOP("Jcamp", "The spectrum contains too many samples."));
@@ -151,7 +150,7 @@ JcampSpectrum spectrum(const Block& block, const Table& table) {
             previous = values[1].value;
             begin = 2;
         }
-        previousKind = Kind::Absolute;
+        Kind previousKind = Kind::Absolute;
         for (size_t i = begin; i < values.size(); ++i) {
             const Token t = values[i];
             if (t.kind == Kind::Repeat) {

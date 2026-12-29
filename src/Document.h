@@ -78,6 +78,7 @@ struct Atom {
     // Hydrogens as typed on a ligand ("NH3", "OH2" bonded to a metal), which can't be
     // told from an amide or hydroxide by valence alone; -1 = implicit, as everywhere else.
     int hydrogens = -1;
+    bool operator==(const Atom&) const = default;
 };
 
 struct Bond {
@@ -86,6 +87,7 @@ struct Bond {
     BondStereo stereo = BondStereo::None;
     BondPosition position = BondPosition::Auto;
     QColor color;
+    bool operator==(const Bond&) const = default;
 };
 
 // The centre a metal's η bond is drawn to: not an atom, and always at the mean of its attachments.
@@ -228,15 +230,3 @@ struct Sheet {
 QByteArray sheetsToJson(const std::vector<Sheet>& sheets);    // version 2
 QByteArray sheetsToJsonV1(const std::vector<Sheet>& sheets);  // for Penzene 1.x
 std::vector<Sheet> sheetsFromJson(const QByteArray& data);  // empty if it isn't a .penz file
-
-inline bool operator==(const Atom& x, const Atom& y) {
-    return x.pos == y.pos && x.z == y.z && x.charge == y.charge && x.label == y.label && x.color == y.color &&
-           x.map == y.map && x.lonePairs == y.lonePairs && x.radicals == y.radicals && x.partial == y.partial &&
-           x.isotope == y.isotope && x.stereoGroup == y.stereoGroup && x.stereoGroupNumber == y.stereoGroupNumber &&
-           x.standsFor == y.standsFor && x.attachments == y.attachments && x.haptic == y.haptic && x.group == y.group &&
-           x.hydrogens == y.hydrogens;
-}
-inline bool operator==(const Bond& x, const Bond& y) {
-    return x.a == y.a && x.b == y.b && x.order == y.order && x.stereo == y.stereo &&
-           x.position == y.position && x.color == y.color;
-}

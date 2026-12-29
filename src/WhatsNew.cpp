@@ -130,7 +130,6 @@ void showWhatsNewDialog(QWidget* parent, const QString& changelog, const QString
         layout->addWidget(section);
 
         auto* list = new QWidget;
-        list->setAutoFillBackground(false);
         auto* listLayout = new QVBoxLayout(list);
         listLayout->setContentsMargins(10, 8, 10, 8);
         listLayout->setSpacing(4);
@@ -154,7 +153,6 @@ void showWhatsNewDialog(QWidget* parent, const QString& changelog, const QString
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->setMinimumHeight(0);
         scroll->setMaximumHeight(220);
         scroll->viewport()->setAutoFillBackground(false);
         scroll->setWidget(list);

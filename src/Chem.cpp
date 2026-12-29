@@ -434,7 +434,6 @@ static std::set<int> etaCarbanions(const Document& doc) {
 
 static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true, std::vector<int>* owner = nullptr) {
     const Document doc = projectionsAsWedges(expand ? expanded(in, owner) : in);
-    if (!expand && owner) owner->resize(in.atoms.size()), std::iota(owner->begin(), owner->end(), 0);
     auto mol = std::make_unique<RWMol>();
     auto* conf = new RDKit::Conformer(doc.atoms.size());
     for (size_t i = 0; i < doc.atoms.size(); ++i) {
@@ -824,7 +823,7 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                     const int local = int(std::find(mapping[f].begin(), mapping[f].end(), donors[i]) - mapping[f].begin());
                     const QPointF target = sites[best[i]] * (radius / ligandScale);
                     if (attachments[i].size() == 1) constraints[local] = target;
-                    else eta = attachments[i], etaTarget = sites[best[i]] * ((radius + 0.75) / ligandScale);
+                    else eta = attachments[i], etaTarget = sites[best[i]] * (radius + 0.75);
                     outward += sites[best[i]];
                 }
                 // A chelate, or an alkenyl whose E/Z is told by the metal, is laid out with the metal in place.
@@ -837,7 +836,6 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                 auto& conf = ligand.getConformer();
                 for (unsigned i = 0; i < ligand.getNumAtoms(); ++i) conf.getAtomPos(i) *= ligandScale;
                 for (auto& [i, p] : constraints) p *= ligandScale;
-                etaTarget *= ligandScale;
                 if (!eta.empty()) {
                     RDGeom::Point3D centroid;
                     for (int donor : eta) {
@@ -876,14 +874,10 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                     const int a = component[i], b = component[j];
                     // An unlabelled atom's box is null, which a margin would make a real one at the origin.
                     const bool overlap = !boxes[a].isEmpty() && boxes[a].adjusted(-0.1, -0.1, 0.1, 0.1).intersects(boxes[b]);
-                    if (membership[a] == membership[b]) {
-                        if (overlap &&
-                            (!mol.getBondBetweenAtoms(metal, a) || !mol.getBondBetweenAtoms(metal, b))) crowdedLigand = true;
-                        continue;
-                    }
-                    if (overlap ||
-                        (mol.getConformer().getAtomPos(a) - mol.getConformer().getAtomPos(b)).length() < 0.65)
-                        collision = true;
+                    if (membership[a] == membership[b])
+                        crowdedLigand |= overlap && (!mol.getBondBetweenAtoms(metal, a) || !mol.getBondBetweenAtoms(metal, b));
+                    else
+                        collision |= overlap || (mol.getConformer().getAtomPos(a) - mol.getConformer().getAtomPos(b)).length() < 0.65;
                 }
             auto point = [&](unsigned i) {
                 const auto& p = mol.getConformer().getAtomPos(i);
@@ -908,8 +902,7 @@ static bool coordinationLayout(RWMol& mol, const RDKit::Conformer* before, const
                     if (!ligands.contains(bf) || af == bf ||
                         a->getBeginAtomIdx() == b->getBeginAtomIdx() || a->getBeginAtomIdx() == b->getEndAtomIdx() ||
                         a->getEndAtomIdx() == b->getBeginAtomIdx() || a->getEndAtomIdx() == b->getEndAtomIdx()) continue;
-                    if (QLineF(point(a->getBeginAtomIdx()), point(a->getEndAtomIdx())).intersects(
-                            QLineF(point(b->getBeginAtomIdx()), point(b->getEndAtomIdx()))) == QLineF::BoundedIntersection)
+                    if (line.intersects(QLineF(point(b->getBeginAtomIdx()), point(b->getEndAtomIdx()))) == QLineF::BoundedIntersection)
                         collision = true;
                 }
             }
@@ -1707,59 +1700,57 @@ std::optional<Document> fromChemDraw(const QByteArray& data) {
         RDKit::Chirality::wedgeMolBonds(*mol, &mol->getConformer());
         doc.append(fromRDKit(*mol, kScale));  // RDKit scales CDXML to 1.5 Å bonds, like MOL
     }
-    if (data.trimmed().startsWith('<')) {
-        placeLabels(doc, labels, bondCount);
-        auto atomAt = [&](QPointF p) {
-            for (int i = 0; i < int(doc.atoms.size()); ++i)
-                if (QLineF(doc.atoms[i].pos, p).length() < 0.6) return i;
-            return -1;
-        };
-        for (const auto& [p, c] : inks.atoms)
-            if (const int i = atomAt(p); i >= 0) doc.atoms[i].color = c;
-        for (const auto& [p, group] : inks.groups)
-            if (const int i = atomAt(p); i >= 0) doc.atoms[i].group = group;
-        static const QRegularExpression carbon("^C(H\\d*)?$");
-        for (const auto& [p, symbol] : inks.symbols)  // a carbon the file spells out; other elements always are
-            if (const int i = atomAt(p); i >= 0 && doc.atoms[i].z == 6 && doc.atoms[i].label.isEmpty() && carbon.match(symbol.trimmed()).hasMatch())
-                doc.atoms[i].label = "C";
-        for (const auto& [from, to, c] : inks.bonds)
-            for (Bond& b : doc.bonds)
-                if ((atomAt(from) == b.a && atomAt(to) == b.b) || (atomAt(from) == b.b && atomAt(to) == b.a)) b.color = c;
-        // Dative and hydrogen bonds as drawn (RDKit may drop or flatten them); a dative one to a metal as a
-        // plain line, its donor's hydrogens kept (see fromRDKit).
-        for (const auto& [from, to, stereo] : inks.styles) {
-            const int a = atomAt(from), b = atomAt(to);
-            if (a < 0 || b < 0 || a == b) continue;
-            int k = doc.bondBetween(a, b);
-            if (k < 0) k = int(doc.bonds.size()), doc.bonds.push_back({a, b});
-            const bool line = stereo == BondStereo::Dative && isMetal(doc.atoms[b].z);
-            doc.bonds[k].a = a, doc.bonds[k].b = b;
-            // Dative and interaction lines are not chemical bonds; a dashed or double-dashed
-            // style keeps the order RDKit read, so a dashed double stays double (#668).
-            if (stereo == BondStereo::Dative || stereo == BondStereo::Interaction) doc.bonds[k].order = 1;
-            doc.bonds[k].stereo = line ? BondStereo::None : stereo;
-        }
-        for (const auto& [p, ends, haptic] : inks.attachments)  // RDKit reads the point as a carbon
-            if (const int i = atomAt(p); i >= 0) {
-                doc.atoms[i].z = 0, doc.atoms[i].haptic = haptic;
-                auto& on = doc.atoms[i].attachments;
-                for (QPointF e : ends)
-                    if (const int j = atomAt(e); j >= 0 && j != i && std::find(on.begin(), on.end(), j) == on.end()) on.push_back(j);
-                if (haptic && on.size() < 2) doc.atoms[i].haptic = false, doc.atoms[i].attachments.clear();
-            }
-        for (QPointF lp : lonePairs) {  // onto the nearest atom
-            int best = -1;
-            double bestDist = 1.4 * kBondLength;
-            for (int i = 0; i < int(doc.atoms.size()); ++i)
-                if (const double d = QLineF(doc.atoms[i].pos, lp).length(); d < bestDist) best = i, bestDist = d;
-            if (best >= 0) doc.atoms[best].lonePairs = std::min(3, doc.atoms[best].lonePairs + 1);
-        }
-        doc.arrows = graphics.arrows;
-        doc.style = graphics.style;
-        doc.styleSettings = graphics.styleSettings;
-        doc.labelRatio = graphics.labelRatio;
-        doc.texts.insert(doc.texts.end(), graphics.texts.begin(), graphics.texts.end());
+    placeLabels(doc, labels, bondCount);
+    auto atomAt = [&](QPointF p) {
+        for (int i = 0; i < int(doc.atoms.size()); ++i)
+            if (QLineF(doc.atoms[i].pos, p).length() < 0.6) return i;
+        return -1;
+    };
+    for (const auto& [p, c] : inks.atoms)
+        if (const int i = atomAt(p); i >= 0) doc.atoms[i].color = c;
+    for (const auto& [p, group] : inks.groups)
+        if (const int i = atomAt(p); i >= 0) doc.atoms[i].group = group;
+    static const QRegularExpression carbon("^C(H\\d*)?$");
+    for (const auto& [p, symbol] : inks.symbols)  // a carbon the file spells out; other elements always are
+        if (const int i = atomAt(p); i >= 0 && doc.atoms[i].z == 6 && doc.atoms[i].label.isEmpty() && carbon.match(symbol.trimmed()).hasMatch())
+            doc.atoms[i].label = "C";
+    for (const auto& [from, to, c] : inks.bonds)
+        for (Bond& b : doc.bonds)
+            if ((atomAt(from) == b.a && atomAt(to) == b.b) || (atomAt(from) == b.b && atomAt(to) == b.a)) b.color = c;
+    // Dative and hydrogen bonds as drawn (RDKit may drop or flatten them); a dative one to a metal as a
+    // plain line, its donor's hydrogens kept (see fromRDKit).
+    for (const auto& [from, to, stereo] : inks.styles) {
+        const int a = atomAt(from), b = atomAt(to);
+        if (a < 0 || b < 0 || a == b) continue;
+        int k = doc.bondBetween(a, b);
+        if (k < 0) k = int(doc.bonds.size()), doc.bonds.push_back({a, b});
+        const bool line = stereo == BondStereo::Dative && isMetal(doc.atoms[b].z);
+        doc.bonds[k].a = a, doc.bonds[k].b = b;
+        // Dative and interaction lines are not chemical bonds; a dashed or double-dashed
+        // style keeps the order RDKit read, so a dashed double stays double (#668).
+        if (stereo == BondStereo::Dative || stereo == BondStereo::Interaction) doc.bonds[k].order = 1;
+        doc.bonds[k].stereo = line ? BondStereo::None : stereo;
     }
+    for (const auto& [p, ends, haptic] : inks.attachments)  // RDKit reads the point as a carbon
+        if (const int i = atomAt(p); i >= 0) {
+            doc.atoms[i].z = 0, doc.atoms[i].haptic = haptic;
+            auto& on = doc.atoms[i].attachments;
+            for (QPointF e : ends)
+                if (const int j = atomAt(e); j >= 0 && j != i && std::find(on.begin(), on.end(), j) == on.end()) on.push_back(j);
+            if (haptic && on.size() < 2) doc.atoms[i].haptic = false, doc.atoms[i].attachments.clear();
+        }
+    for (QPointF lp : lonePairs) {  // onto the nearest atom
+        int best = -1;
+        double bestDist = 1.4 * kBondLength;
+        for (int i = 0; i < int(doc.atoms.size()); ++i)
+            if (const double d = QLineF(doc.atoms[i].pos, lp).length(); d < bestDist) best = i, bestDist = d;
+        if (best >= 0) doc.atoms[best].lonePairs = std::min(3, doc.atoms[best].lonePairs + 1);
+    }
+    doc.arrows = graphics.arrows;
+    doc.style = graphics.style;
+    doc.styleSettings = graphics.styleSettings;
+    doc.labelRatio = graphics.labelRatio;
+    doc.texts.insert(doc.texts.end(), graphics.texts.begin(), graphics.texts.end());
     // Any dummy atom left unbonded and unlabelled is an artefact of the expansion.
     std::vector<int> strays;
     for (int i = 0; i < int(doc.atoms.size()); ++i)
@@ -1885,9 +1876,8 @@ std::vector<Reaction> reactionsOf(const Document& doc) {
     auto mid = [](const Arrow* a) { return (a->from + a->to) / 2; };
     std::sort(arrows.begin(), arrows.end(), [&](const Arrow* a, const Arrow* b) { return mid(a).y() < mid(b).y(); });
     std::map<const Arrow*, int> row;
-    for (size_t k = 0; k < arrows.size(); ++k)
-        row[arrows[k]] = k && mid(arrows[k]).y() - mid(arrows[k - 1]).y() > 2 * kBondLength ? row[arrows[k - 1]] + 1
-                         : k ? row[arrows[k - 1]] : 0;
+    for (size_t k = 1; k < arrows.size(); ++k)
+        row[arrows[k]] = row[arrows[k - 1]] + (mid(arrows[k]).y() - mid(arrows[k - 1]).y() > 2 * kBondLength);
     std::stable_sort(arrows.begin(), arrows.end(), [&](const Arrow* a, const Arrow* b) {
         return std::pair{row[a], mid(a).x()} < std::pair{row[b], mid(b).x()};
     });
@@ -2979,17 +2969,14 @@ Document clean2D(const Document& doc, const std::vector<int>& only) {
         frag.removeAtoms(drop);  // keeps order: frag atom k is doc atom ids[k]
         Document clean = cleanFragment(frag);
         for (size_t k = 0; k < ids.size(); ++k) out.atoms[ids[k]].pos = clean.atoms[k].pos;
-        const int m = int(ids.size());  // defensive: only bonds between this fragment's atoms
         for (auto b : clean.bonds) {
-            if (b.a >= m || b.b >= m) continue;
             b.a = ids[b.a], b.b = ids[b.b];
-            if (int o = doc.bondBetween(b.a, b.b); o >= 0 && asDrawn(doc.bonds[o]))
-                continue;  // RDKit's view of a partial bond; the drawn one goes back below
             // RDKit only knows order and wedges: keep what the user chose for display.
             if (int o = doc.bondBetween(b.a, b.b); o >= 0) {
                 const Bond& was = doc.bonds[o];
+                if (asDrawn(was)) continue;  // RDKit's view of a partial bond; the drawn one goes back below
                 const bool styled = was.stereo == BondStereo::Bold || was.stereo == BondStereo::Dashed ||
-                                    was.stereo == BondStereo::Partial || was.stereo == BondStereo::DoubleDashed;
+                                    was.stereo == BondStereo::DoubleDashed;
                 if (styled && b.stereo == BondStereo::None) b.stereo = was.stereo;
                 if (was.stereo == BondStereo::Dative) b.a = was.a, b.b = was.b, b.stereo = was.stereo;
                 if (b.order == 2 && was.order == 2) b.position = was.position;
@@ -3237,10 +3224,6 @@ int atomicNumber(const std::string& sym) {
     }
 }
 
-}  // namespace chem
-
-namespace chem {
-
 // The connected pieces of a drawing holding any of `atoms`: the part's atom i is the drawing's kept[i].
 static Document piecesWith(const Document& doc, const std::vector<int>& atoms, std::vector<int>& kept) {
     const auto joined = doc.joined();
@@ -3434,10 +3417,6 @@ Document project3D(const Document& doc, const Pose3D& pose, double aboutX, doubl
     }
     return out;
 }
-
-}  // namespace chem
-
-namespace chem {
 
 // HOSE codes (Bremser 1978), following the description of CDK's HOSECodeGenerator (default mode):
 // spheres of neighbours out from the root, each sphere's branches ranked by element, bond and the

@@ -470,8 +470,8 @@ struct FlyoutFrame : QObject {
         flyout->installEventFilter(this);
     }
     void newRow() { nextNewRow = true; }  // the next tool starts a row, at the default width (resized, the tools just flow)
-    void add(QWidget* w, int span = 1) {
-        tools.push_back({w, span, std::exchange(nextNewRow, false)});
+    void add(QWidget* w) {
+        tools.push_back({w, 1, std::exchange(nextNewRow, false)});
         place(cols);
     }
     void place(int c) {
@@ -973,13 +973,12 @@ void MainWindow::updateProfile() {
         profileText_.clear();
         return;
     }
-    const QString formula = formulaHtml(p->basic.formula);
     QStringList analysis, plain;
     for (const auto& [el, pct] : p->elemental) {
         analysis << QString("%1 %2").arg(QString::fromStdString(el)).arg(pct, 0, 'f', 2);
     }
     const QList<std::pair<QString, QString>> rows{
-        {tr("Formula"), formula},
+        {tr("Formula"), formulaHtml(p->basic.formula)},
         {tr("MW"), QString::number(p->basic.mw, 'f', 2)},
         {tr("Exact mass"), QString::number(p->basic.exactMass, 'f', 4)},
         {tr("Elemental (%)"), analysis.join(", ")},
@@ -996,7 +995,7 @@ void MainWindow::updateProfile() {
     for (const auto& [k, v] : rows) {
         html += QString("<tr><td><b>%1</b></td><td>%2</td></tr>").arg(k, v);
         // The formula as RDKit writes it: stripped of tags, "O4S2−" would read as two sulfurs.
-        plain << k + "\t" + (k == tr("Formula") ? QString::fromStdString(p->basic.formula) : QString(v).remove(QRegularExpression("<[^>]*>")));
+        plain << k + "\t" + (k == tr("Formula") ? QString::fromStdString(p->basic.formula) : v);
     }
     profile_->setText(html + "</table>");
     profileText_ = plain.join("\n");
@@ -1089,9 +1088,8 @@ void MainWindow::importExperimental() {
 void MainWindow::updateInfo() {
     auto p = chem::properties(canvas_->selectedSubset());
     if (!p) return info_->clear();
-    const QString f = formulaHtml(p->formula);
     info_->setText(tr("%1 &nbsp;·&nbsp; MW %2 &nbsp;·&nbsp; exact mass %3")
-                       .arg(f)
+                       .arg(formulaHtml(p->formula))
                        .arg(p->mw, 0, 'f', 2)
                        .arg(p->exactMass, 0, 'f', 4));
 }
@@ -1145,8 +1143,6 @@ void MainWindow::setPages(const std::vector<Sheet>& sheets) {
     pagesEdited_ = false;
     penz1_ = false;
     undo_ = first;
-    canvas_->setUndoStack(undo_);
-    undoGroup_->setActiveStack(undo_);
     {
         QSignalBlocker quiet(pageTabs_);
         while (pageTabs_->count()) pageTabs_->removeTab(0);
@@ -1656,13 +1652,11 @@ void MainWindow::fillTemplates() {
         return groups[name];
     };
     const auto mine = userTemplates();
-    if (!mine.empty()) {
-        for (const auto& [name, doc] : mine) {
-            auto* item = new QTreeWidgetItem(group(tr("My templates")), {name});
-            item->setIcon(0, templateIcon(doc));
-            item->setData(0, Qt::UserRole, doc.toJson());
-            item->setData(0, Qt::UserRole + 1, true);
-        }
+    for (const auto& [name, doc] : mine) {
+        auto* item = new QTreeWidgetItem(group(tr("My templates")), {name});
+        item->setIcon(0, templateIcon(doc));
+        item->setData(0, Qt::UserRole, doc.toJson());
+        item->setData(0, Qt::UserRole + 1, true);
     }
     for (const auto& t : builtinTemplates()) {
         const Document doc = templateDocument(t);
@@ -1865,8 +1859,7 @@ bool MainWindow::copy() {
         mime->setData("chemical/x-cdx", cdx);
     if (!doc.atoms.empty()) {
         // No plain text: Office's ⌘V/Ctrl+V takes text over a picture (Copy as SMILES gives it).
-        const std::string mol = chem::toMolBlock(doc);
-        mime->setData(kMolMime, QByteArray::fromStdString(mol));
+        mime->setData(kMolMime, QByteArray::fromStdString(chem::toMolBlock(doc)));
     }
     QApplication::clipboard()->setMimeData(mime);
     return true;
@@ -2107,7 +2100,7 @@ private:
 // A drop-down of colour swatches plus "Custom…", for the colour and ring fill tools.
 // The current colour's swatch is shown pressed; `names` label the swatches.
 static QMenu* colourMenu(QWidget* parent, const QList<QColor>& presets, std::function<QColor()> current,
-                         std::function<void(QColor)> picked, const QStringList& names = {}, const QString& reset = {}) {
+                         std::function<void(QColor)> picked, const QStringList& names, const QString& reset) {
     auto* menu = new QMenu(parent);
     auto* w = new QWidget;
     auto* grid = new QGridLayout(w);
@@ -2131,7 +2124,7 @@ static QMenu* colourMenu(QWidget* parent, const QList<QColor>& presets, std::fun
         if (c.isValid()) picked(c);
     });
     grid->addWidget(custom, (presets.size() + 3) / 4, 0, 1, 4);
-    if (!reset.isEmpty()) menu->addAction(reset, menu, [picked] { picked(QColor()); });
+    menu->addAction(reset, menu, [picked] { picked(QColor()); });
     auto* action = new QWidgetAction(menu);
     action->setDefaultWidget(w);
     menu->addAction(action);
@@ -2399,7 +2392,6 @@ void MainWindow::buildTools() {
         return b;
     };
     FlyoutFrame* frame = nullptr;  // the current group's flyout
-    QWidget* palette = nullptr;
     auto startGroup = [&](const QString& name, const IconMaker& icon) {
         auto* fly = new QFrame(this);
         fly->setObjectName("toolFlyout");
@@ -2439,11 +2431,9 @@ void MainWindow::buildTools() {
         const int index = int(groups->size());
         groups->push_back({railButton(railAction, name), fly});
         connect(railAction, &QAction::triggered, this, [groups, index, showFlyout] {
-            (*groups)[index].railButton->defaultAction()->setChecked(true);
             if (auto* last = (*groups)[index].last) last->trigger();
             showFlyout(index);
         });
-        palette = fly;
     };
     auto section = [&] { frame->newRow(); };
     auto* group = new QActionGroup(this);
@@ -2532,29 +2522,26 @@ void MainWindow::buildTools() {
     auto* colourTool = add(colourIcon, tr("Colour: click the swatch to pick a colour, then click atoms, bonds, arrows "
                                           "or text to paint them (again to clear)"),
                            tool(T::Colour));
-    for (auto* b : palette->findChildren<QToolButton*>())
-        if (b->defaultAction() == colourTool) {
-            b->setPopupMode(QToolButton::InstantPopup);
-            b->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }");
-            // CPK (Jmol) colours; sulfur darkened from #FFFF30 so it reads on white paper.
-            b->setMenu(colourMenu(b,
-                                  {Qt::black, QColor(0x30, 0x50, 0xF8), QColor(0xFF, 0x0D, 0x0D), QColor(0xD4, 0xB0, 0x00),
-                                   QColor(0xFF, 0x80, 0x00), QColor(0x90, 0xE0, 0x50), QColor(0x1F, 0xF0, 0x1F),
-                                   QColor(0xA6, 0x29, 0x29), QColor(0x94, 0x00, 0x94), QColor(0xE0, 0x66, 0x33),
-                                   QColor(0x90, 0x90, 0x90), QColor(0xFF, 0xB5, 0xB5)},
-                                  [this] { return canvas_->colour(); },
-                                  [=, this](QColor c) {
-                                      canvas_->setColour(c);
-                                      colourTool->trigger();  // the rail marks its group too
-                                  },
-                                  {tr("Carbon"), tr("Nitrogen"), tr("Oxygen"), tr("Sulfur"), tr("Phosphorus"),
-                                   tr("Fluorine"), tr("Chlorine"), tr("Bromine"), tr("Iodine"), tr("Iron"),
-                                   tr("Carbon (grey)"), tr("Boron")}, tr("Automatic")));
-            connect(canvas_, &Canvas::formattingChanged, colourTool, [=] { colourTool->setIcon(colourIcon()); });
-        }
-    const QPointF bondPts[] = {{0, 0}, {0.87, -0.5}};
+    auto* colourButton = static_cast<QToolButton*>(frame->tools.back().w);
+    colourButton->setPopupMode(QToolButton::InstantPopup);
+    colourButton->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }");
+    // CPK (Jmol) colours; sulfur darkened from #FFFF30 so it reads on white paper.
+    colourButton->setMenu(colourMenu(colourButton,
+                          {Qt::black, QColor(0x30, 0x50, 0xF8), QColor(0xFF, 0x0D, 0x0D), QColor(0xD4, 0xB0, 0x00),
+                           QColor(0xFF, 0x80, 0x00), QColor(0x90, 0xE0, 0x50), QColor(0x1F, 0xF0, 0x1F),
+                           QColor(0xA6, 0x29, 0x29), QColor(0x94, 0x00, 0x94), QColor(0xE0, 0x66, 0x33),
+                           QColor(0x90, 0x90, 0x90), QColor(0xFF, 0xB5, 0xB5)},
+                          [this] { return canvas_->colour(); },
+                          [=, this](QColor c) {
+                              canvas_->setColour(c);
+                              colourTool->trigger();  // the rail marks its group too
+                          },
+                          {tr("Carbon"), tr("Nitrogen"), tr("Oxygen"), tr("Sulfur"), tr("Phosphorus"),
+                           tr("Fluorine"), tr("Chlorine"), tr("Bromine"), tr("Iodine"), tr("Iron"),
+                           tr("Carbon (grey)"), tr("Boron")}, tr("Automatic")));
+    connect(canvas_, &Canvas::formattingChanged, colourTool, [=] { colourTool->setIcon(colourIcon()); });
     auto bondIcon = [&](int order, BondStereo st = BondStereo::None) {
-        return docIcon(chainDoc({std::begin(bondPts), std::end(bondPts)}, order, st));
+        return docIcon(chainDoc({{0, 0}, {0.87, -0.5}}, order, st));
     };
     startGroup(tr("Bonds"), bondIcon(1));
     keys["x"] = add(bondIcon(1), tr("Single bond — x: click empty space or an atom to add a bond; drag to aim it; click a bond to change it"), bond(1));
@@ -2604,23 +2591,20 @@ void MainWindow::buildTools() {
     };
     auto* fillTool = add(fillIcon, tr("Ring fill: click inside a ring to shade it (again to clear); pick the colour from the arrow"),
                          tool(T::Fill));
-    for (auto* b : palette->findChildren<QToolButton*>())
-        if (b->defaultAction() == fillTool) {
-            b->setPopupMode(QToolButton::MenuButtonPopup);
-            // Light tints, so bonds and labels stay readable on top.
-            b->setMenu(colourMenu(b,
-                                  {QColor(207, 227, 255), QColor(255, 214, 214), QColor(212, 240, 210), QColor(255, 236, 196),
-                                   QColor(232, 218, 250), QColor(255, 222, 240), QColor(220, 220, 220), QColor(255, 250, 200)},
-                                  [this] { return canvas_->fillColor(); },
-                                  [=, this](QColor c) {
-                                      canvas_->setFillColor(c);
-                                      fillTool->trigger();
-                                  },
-                                  {tr("Blue"), tr("Rose"), tr("Green"), tr("Amber"), tr("Lavender"), tr("Pink"),
-                                   tr("Grey"), tr("Yellow")}, tr("None")));
-            connect(canvas_, &Canvas::formattingChanged, fillTool, [=] { fillTool->setIcon(fillIcon()); });
-        }
-
+    auto* fillButton = static_cast<QToolButton*>(frame->tools.back().w);
+    fillButton->setPopupMode(QToolButton::MenuButtonPopup);
+    // Light tints, so bonds and labels stay readable on top.
+    fillButton->setMenu(colourMenu(fillButton,
+                          {QColor(207, 227, 255), QColor(255, 214, 214), QColor(212, 240, 210), QColor(255, 236, 196),
+                           QColor(232, 218, 250), QColor(255, 222, 240), QColor(220, 220, 220), QColor(255, 250, 200)},
+                          [this] { return canvas_->fillColor(); },
+                          [=, this](QColor c) {
+                              canvas_->setFillColor(c);
+                              fillTool->trigger();
+                          },
+                          {tr("Blue"), tr("Rose"), tr("Green"), tr("Amber"), tr("Lavender"), tr("Pink"),
+                           tr("Grey"), tr("Yellow")}, tr("None")));
+    connect(canvas_, &Canvas::formattingChanged, fillTool, [=] { fillTool->setIcon(fillIcon()); });
 
     // Element: the button shows the current element and draws it; its arrow
     // opens the periodic table, and picking one switches to the atom tool.
@@ -2656,7 +2640,6 @@ void MainWindow::buildTools() {
     frame->tools.back().span = 2;  // two cells wide
     frame->place(frame->cols);
     atomButton->setPopupMode(QToolButton::MenuButtonPopup);
-    atomButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     auto* menu = new QMenu(atomButton);
     auto* table = new QWidgetAction(menu);
     table->setDefaultWidget(periodicTable([=, this](int z) {
@@ -2753,11 +2736,9 @@ void MainWindow::applyTheme(const QString& name) {
                           : chosen.dark           ? Qt::ColorScheme::Dark
                                                   : Qt::ColorScheme::Light);
     const auto scheme = hints->colorScheme();
-    const bool dark = chosen.name == "System"
-                          ? scheme == Qt::ColorScheme::Dark ||
-                                (scheme == Qt::ColorScheme::Unknown &&
-                                 QApplication::style()->standardPalette().color(QPalette::Window).lightness() < 128)
-                          : chosen.dark;
+    const bool dark = scheme == Qt::ColorScheme::Dark ||
+                      (scheme == Qt::ColorScheme::Unknown &&
+                       QApplication::style()->standardPalette().color(QPalette::Window).lightness() < 128);
     const Theme& active = chosen.name == "System" ? theme(dark ? "Dark" : "Light") : chosen;
     QPalette pal = QApplication::style()->standardPalette();
     pal.setColor(QPalette::Window, active.window);
@@ -3130,7 +3111,7 @@ void MainWindow::buildMenus() {
     auto* carbons = format->addMenu(tr("&Carbon Labels"));
     auto* circledCharges = format->addAction(tr("Circled Charges"));
     circledCharges->setCheckable(true);
-    connect(circledCharges, &QAction::triggered, this, [this, setDisplay](bool on) {
+    connect(circledCharges, &QAction::triggered, this, [setDisplay](bool on) {
         setDisplay([on](Document& d) { d.circledCharges = on; }, tr("Circled charges"));
     });
     auto syncCharges = [this, circledCharges] { circledCharges->setChecked(canvas_->document().circledCharges); };

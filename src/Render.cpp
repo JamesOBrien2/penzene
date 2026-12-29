@@ -528,9 +528,9 @@ static std::optional<EtaCurve> etaCurve(const Document& doc, const Atom& point, 
 }
 
 constexpr double kWedgeReach = 1.3;  // how far a wedge's wide corner may stretch to meet a neighbouring bond
-static void drawBond(QPainter& p, const Document& doc, const Bond& b, const DrawingStyle& st, const std::vector<int>& degree,
+static void drawBond(QPainter& p, const Document& doc, const Bond& b, const DrawingStyle& st,
                      const std::vector<bool>& labeled, const std::vector<bool>& reversedLabels, const BondsAt& at,
-                     const std::vector<QPointF>& gaps = {}, const std::vector<QRectF>& chargeBoxes = {}) {
+                     const std::vector<QPointF>& gaps, const std::vector<QRectF>& chargeBoxes) {
     QPointF pa = doc.atoms[b.a].pos, pb = doc.atoms[b.b].pos;
     QPointF d = unit(pb - pa), n = perp(d);
     const double gap = st.bondSpacingAbsolute > 0 ? st.bondSpacingAbsolute : st.bondSpacing * len(pb - pa);  // relative to the untrimmed bond
@@ -1016,7 +1016,7 @@ static void drawArrow(QPainter& p, const Arrow& a, const DrawingStyle& st) {
         p.setPen(dashes);
     }
     if (isShape(a.kind)) {
-        if (a.filled && a.kind != ArrowKind::Line && !isOrbital(a.kind)) p.fillPath(arrowPath(a), a.fill.isValid() ? a.fill : p.pen().color());
+        if (a.filled && a.kind != ArrowKind::Line) p.fillPath(arrowPath(a), a.fill.isValid() ? a.fill : p.pen().color());
         p.drawPath(arrowPath(a));
         return;
     }
@@ -1308,15 +1308,10 @@ void paintDocument(QPainter& p, const Document& doc, const RenderStyle& style) {
     }
     const Document& shown = changed ? *changed : doc;
     for (int bi = 0; bi < int(doc.bonds.size()); ++bi) {
-        const Bond& b = shown.bonds[bi];
+        Bond b = shown.bonds[bi];
         p.setPen(QPen(ink(b.color), lineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        if (inCircle.contains(bi) && b.order == 2 && b.stereo == BondStereo::None) {
-            Bond single = b;
-            single.order = 1;
-            drawBond(p, shown, single, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
-        } else {
-            drawBond(p, shown, b, st, degree, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
-        }
+        if (inCircle.contains(bi) && b.order == 2 && b.stereo == BondStereo::None) b.order = 1;
+        drawBond(p, shown, b, st, labeled, reversedLabels, bondsAt, gaps[bi], chargeBoxes);
     }
     p.setPen(QPen(style.ink, lineWidth));
     for (const auto& r : circles) {
@@ -1862,11 +1857,7 @@ std::optional<Theme> Theme::fromJson(const QByteArray& data) {
                               {"border", &t.chromeColors.border}, {"secondary", &t.chromeColors.secondary},
                               {"accentBackground", &t.chromeColors.accentBg}}) {
         const QJsonValue color = colors[key];
-        if (system && color.isNull() && QString(key) != "paper" && QString(key) != "ink" &&
-            QString(key) != "error" && QString(key) != "accent" && QString(key) != "hotspot") {
-            *value = QColor();
-            continue;
-        }
+        if (system && color.isNull() && !value->isValid()) continue;  // System leaves these to Qt
         if (!color.isString() || !hex.match(color.toString()).hasMatch()) return std::nullopt;
         *value = QColor(color.toString());
         if (!value->isValid()) return std::nullopt;

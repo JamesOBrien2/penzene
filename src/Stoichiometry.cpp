@@ -219,7 +219,6 @@ void StoichiometryPanel::calculate() {
 }
 
 void StoichiometryPanel::copyText() {
-    if (!copy_->isEnabled()) return;
     QStringList lines{tr("Reaction %1; limiting reagent: %2; scale: %3 mmol")
                           .arg(reaction_->currentIndex() + 1).arg(limiting_->currentText()).arg(scale_->value(), 0, 'g', 8)};
     QStringList headers;
