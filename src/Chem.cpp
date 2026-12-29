@@ -95,7 +95,8 @@ std::optional<Atom> abbreviationHead(const QString& label) {
 
 // A fragment written with its attachment point, "*OC": the atom bonded to the lone * becomes atom 0
 // and the * goes. False if there is more than one *, or it isn't bonded to exactly one atom.
-static bool rootAtStar(Document& frag) {
+// `away`: the way from the * to that atom, which its stereochemistry is drawn against.
+static bool rootAtStar(Document& frag, std::optional<QPointF>& away) {
     std::vector<int> stars;
     for (int i = 0; i < int(frag.atoms.size()); ++i)
         if (frag.atoms[i].z == 0 && frag.atoms[i].label.isEmpty()) stars.push_back(i);
@@ -104,6 +105,25 @@ static bool rootAtStar(Document& frag) {
     const int star = stars[0];
     const auto nb = frag.neighbors(star);
     if (nb.size() != 1 || frag.bonds[frag.bondBetween(star, nb[0])].order != 1) return false;
+    away = frag.atoms[nb[0]].pos - frag.atoms[star].pos;
+    // A wedge on the bond that goes is drawn on another of the atom's bonds instead.
+    if (auto& onStar = frag.bonds[frag.bondBetween(star, nb[0])].stereo; onStar == BondStereo::Wedge || onStar == BondStereo::Hash) {
+        const std::string meant = toSmiles(frag);
+        onStar = BondStereo::None;
+        const auto redrawn = [&](Bond& bond) {
+            if (bond.stereo != BondStereo::None || bond.order != 1 || (bond.a != nb[0] && bond.b != nb[0])) return false;
+            const Bond was = bond;
+            if (bond.b == nb[0]) std::swap(bond.a, bond.b);
+            for (const auto stereo : {BondStereo::Wedge, BondStereo::Hash})
+                if (bond.stereo = stereo; toSmiles(frag) == meant) return true;
+            bond = was;
+            return false;
+        };
+        const bool found = std::any_of(frag.bonds.begin(), frag.bonds.end(), [&](Bond& bond) {
+            return bond.a != star && bond.b != star && redrawn(bond);
+        });
+        if (!found) return false;
+    }
     std::vector<int> order{nb[0]}, to(frag.atoms.size(), -1);
     for (int i = 0; i < int(frag.atoms.size()); ++i)
         if (i != star && i != nb[0]) order.push_back(i);
@@ -118,17 +138,21 @@ static bool rootAtStar(Document& frag) {
 
 bool attach(Document& doc, int at, const std::string& what) {
     auto frag = fromSmiles(groups().value(QString::fromStdString(what), QString::fromStdString(what)).toStdString());
-    if (!frag || frag->atoms.empty() || !rootAtStar(*frag)) return false;
+    std::optional<QPointF> away;
+    if (!frag || frag->atoms.empty() || !rootAtStar(*frag, away)) return false;
     doc.atoms[at].z = frag->atoms[0].z;
     doc.atoms[at].charge = frag->atoms[0].charge;
     doc.atoms[at].isotope = frag->atoms[0].isotope;
+    // Without a *, the new bond takes up one of its unpaired electrons: "[O]" is an oxyl, "[CH3]" a methyl.
+    doc.atoms[at].radicals = std::max(doc.atoms[at].radicals, frag->atoms[0].radicals - (away ? 0 : 1));
+    if (away) doc.atoms[at].hydrogens = frag->atoms[0].hydrogens;
     doc.atoms[at].label.clear();
     if (frag->atoms.size() == 1) return true;
 
-    // Rotate so the fragment's bulk points away from `at`'s bonds.
+    // Rotate so the fragment points away from `at`'s bonds: its bulk, or the way it was drawn from its *.
     QPointF origin = frag->atoms[0].pos, bulk;
     for (size_t i = 1; i < frag->atoms.size(); ++i) bulk += frag->atoms[i].pos;
-    bulk = bulk / double(frag->atoms.size() - 1) - origin;
+    bulk = away.value_or(bulk / double(frag->atoms.size() - 1) - origin);
     QPointF want = doc.neighbors(at).empty() ? QPointF(1, 0) : doc.awayDirection(at);
     double ang = std::atan2(want.y(), want.x()) - std::atan2(bulk.y(), bulk.x());
     const int base = int(doc.atoms.size()) - 1;  // frag atom i -> base + i
@@ -614,8 +638,16 @@ static bool perceive(RWMol& mol, bool aromatic = true) {
         return false;
     }
     RDKit::MolOps::assignChiralTypesFromBondDirs(mol);  // stereocentres from wedges
+    // A wedge next to a double bond hides its E/Z from RDKit, so they come off meanwhile.
+    std::vector<std::pair<RDKit::Bond*, RDKit::Bond::BondDir>> wedges;
+    for (auto* b : mol.bonds())
+        if (const auto dir = b->getBondDir(); dir == RDKit::Bond::BEGINWEDGE || dir == RDKit::Bond::BEGINDASH) {
+            wedges.push_back({b, dir});
+            b->setBondDir(RDKit::Bond::NONE);
+        }
     if (mol.getNumConformers()) RDKit::MolOps::detectBondStereochemistry(mol);  // E/Z from the drawing
     RDKit::MolOps::assignStereochemistry(mol, true, true);
+    for (auto [b, dir] : wedges) b->setBondDir(dir);
     return true;
 }
 
@@ -963,6 +995,9 @@ static Document fromRDKit(RWMol& mol, double scale = 0) {
                              isMetal(a->getAtomicNum()) ? 0 : int(std::min(2u, a->getNumRadicalElectrons()))});
         if (a->getAtomicNum() > 0) doc.atoms.back().isotope = int(a->getIsotope());  // on a dummy it's an R-group number
         doc.atoms.back().standsFor = standsFor;
+        // More unpaired electrons than can be drawn: the hydrogens as written, not filled in for the rest.
+        if (a->getAtomicNum() > 0 && !isMetal(a->getAtomicNum()) && a->getNumRadicalElectrons() > 2)
+            doc.atoms.back().hydrogens = int(a->getTotalNumHs());
     }
     for (Atom& a : doc.atoms)  // unnamed atom lists
         if (!a.standsFor.isEmpty() && a.label.isEmpty()) a.label = freeVariableName(doc);
@@ -2937,23 +2972,40 @@ Document addHydrogens(const Document& doc) {
         const auto& p = conf.getAtomPos(i);
         const int j = out.addAtom({p.x * kScale, -p.y * kScale}, 1);
         out.bonds.push_back({heavy, j});
+        if (out.atoms[heavy].hydrogens > 0) --out.atoms[heavy].hydrogens;  // one of those typed on a ligand, now drawn
     }
     return out;
 }
 
 Document removeHydrogens(const Document& doc) {
-    Document out = doc;
-    std::vector<int> drop;
+    std::map<int, std::vector<int>> on;  // the hydrogens drawn on each atom
     for (int i = 0; i < int(doc.atoms.size()); ++i) {
         const Atom& a = doc.atoms[i];
         if (a.z != 1 || a.isotope || a.charge || !a.label.isEmpty() || doc.neighbors(i).size() != 1) continue;  // D stays
         const Bond& b = doc.bonds[doc.bondBetween(i, doc.neighbors(i)[0])];
         if (b.stereo == BondStereo::Wedge || b.stereo == BondStereo::Hash) continue;  // stereo H stays
-        if (doc.atoms[doc.neighbors(i)[0]].z == 1) continue;  // H2 stays
-        drop.push_back(i);
+        const int heavy = doc.neighbors(i)[0];
+        if (doc.atoms[heavy].z == 1) continue;  // H2 stays
+        on[heavy].push_back(i);
     }
-    out.removeAtoms(drop);
-    return out;
+    std::vector<int> remap;
+    const auto without = [&] {
+        Document out = doc;
+        std::vector<int> drop;
+        for (const auto& [heavy, hs] : on) {
+            if (out.atoms[heavy].hydrogens >= 0) out.atoms[heavy].hydrogens += int(hs.size());  // a typed count takes them in
+            drop.insert(drop.end(), hs.begin(), hs.end());
+        }
+        remap = out.removeAtoms(drop);
+        return out;
+    };
+    // Hydrogens the atom wouldn't imply once they're gone stay drawn: a metal's hydrides.
+    const auto before = atomInfo(doc), after = atomInfo(without());
+    std::erase_if(on, [&](const auto& entry) {
+        const auto& [heavy, hs] = entry;
+        return remap[heavy] < 0 || after[remap[heavy]].hydrogens != before[heavy].hydrogens + int(hs.size());
+    });
+    return without();
 }
 
 std::vector<StereoLabel> stereoLabels(const Document& doc) {
