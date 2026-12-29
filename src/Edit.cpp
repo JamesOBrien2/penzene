@@ -38,31 +38,23 @@ QPointF freeDirection(const Document& doc, int atom, int newOrder) {
         if (have == 3 || newOrder == 3 || (have == 2 && newOrder == 2)) return -back;
         double base = qRadiansToDegrees(std::atan2(back.y(), back.x()));
         const double angle = documentStyle(doc).chainAngle;
+        const QPointF first = dirAt(base + angle), second = dirAt(base - angle);
+        auto clearance = [&](QPointF dir) {  // from the new atom to the nearest other one
+            double near = 1e9;
+            for (size_t j = 0; j < doc.atoms.size(); ++j)
+                if (int(j) != atom) near = std::min(near, len(doc.atoms[j].pos - (p + dir * kBondLength)));
+            return near;
+        };
         // At the end of a chain the zig-zag repeats the bond two back (#676).
         const auto prev = doc.neighbors(nbs[0]);
         if (prev.size() == 2) {
             const int before = prev[0] == atom ? prev[1] : prev[0];
             const QPointF axis = unit(doc.atoms[nbs[0]].pos - doc.atoms[before].pos);
-            const QPointF first = dirAt(base + angle), second = dirAt(base - angle);
-            const QPointF chosen = QPointF::dotProduct(first, axis) >= QPointF::dotProduct(second, axis)
-                                       ? first : second;
-            const QPointF cand = p + chosen * kBondLength;
-            double near = 1e9;
-            for (size_t j = 0; j < doc.atoms.size(); ++j)
-                if (int(j) != atom) near = std::min(near, len(doc.atoms[j].pos - cand));
-            if (near >= 0.45 * kBondLength) return chosen;
+            const QPointF chosen = QPointF::dotProduct(first, axis) >= QPointF::dotProduct(second, axis) ? first : second;
+            if (clearance(chosen) >= 0.45 * kBondLength) return chosen;
         }
-        // Otherwise take the of the style's two chain directions farther from everything else.
-        QPointF best;
-        double bestScore = -1;
-        for (double off : {angle, -angle}) {
-            QPointF cand = p + dirAt(base + off) * kBondLength;
-            double score = 1e9;
-            for (size_t j = 0; j < doc.atoms.size(); ++j)
-                if (int(j) != atom) score = std::min(score, len(doc.atoms[j].pos - cand));
-            if (score > bestScore) bestScore = score, best = dirAt(base + off);
-        }
-        return best;
+        // Otherwise take the one of the style's two chain directions farther from everything else.
+        return clearance(second) > clearance(first) ? second : first;
     }
     return doc.awayDirection(atom);
 }
@@ -246,10 +238,7 @@ std::vector<int> syncLegends(Document& doc) {
         if (mol[m] != m || hasLegend.count(m)) continue;
         const QString text = lines(m);
         if (text.isEmpty()) continue;
-        std::vector<int> atoms;
-        for (int a = 0; a < n; ++a)
-            if (mol[a] == m) atoms.push_back(a);
-        const QRectF box = atomBox(doc, atoms);
+        const QRectF box = atomBox(doc, moleculeOf(joined, m));
         double y = box.bottom() + 1.3 * kBondLength;  // under the molecule, and under its compound number
         for (const Text& t : doc.texts)
             if (t.compound && t.anchor >= 0 && t.anchor < n && mol[t.anchor] == m) y = std::max(y, t.pos.y() + 1.2 * kBondLength);
@@ -393,12 +382,7 @@ std::vector<int> addRing(Document& doc, const std::vector<QPointF>& verts, bool 
 
 std::vector<QPointF> polygon(QPointF centre, QPointF firstVertex, int n) {
     std::vector<QPointF> out;
-    QPointF r = firstVertex - centre;
-    for (int k = 0; k < n; ++k) {
-        double t = 2 * M_PI * k / n;
-        out.push_back(centre + QPointF(r.x() * std::cos(t) - r.y() * std::sin(t),
-                                       r.x() * std::sin(t) + r.y() * std::cos(t)));
-    }
+    for (int k = 0; k < n; ++k) out.push_back(centre + rotated(firstVertex - centre, 360.0 * k / n));
     return out;
 }
 
@@ -620,12 +604,8 @@ void closeChain(Document& doc, const std::vector<int>& chain) {
     QPointF r = first - centroid;
     r = (len(r) > 1e-9 ? unit(r) : doc.awayDirection(chain[0])) * circumradius(n);
     const QPointF centre = first - r;
-    const double sign = cross(r, doc.atoms[chain[1]].pos - first) >= 0 ? 1 : -1;
-    for (int k = 0; k < n; ++k) {  // the winding follows the chain's first bond
-        const double a = sign * 2 * M_PI * k / n;
-        doc.atoms[chain[k]].pos = centre + QPointF(r.x() * std::cos(a) - r.y() * std::sin(a),
-                                                   r.x() * std::sin(a) + r.y() * std::cos(a));
-    }
+    const double turn = (cross(r, doc.atoms[chain[1]].pos - first) >= 0 ? 360.0 : -360.0) / n;  // the way the chain's first bond winds
+    for (int k = 0; k < n; ++k) doc.atoms[chain[k]].pos = centre + rotated(r, turn * k);
     link(doc, chain.back(), chain.front(), 1, BondStereo::None);
 }
 
