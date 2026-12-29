@@ -29,6 +29,7 @@
 #include <QPainter>
 #include <QStyle>
 #include <memory>
+#include <tuple>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QListWidget>
@@ -220,6 +221,31 @@ struct Fixture : App {
     QUndoStack undo;
     Canvas canvas{&undo};
 };
+
+TEST_CASE("each Format label toggle sets its own field, as one undo step") {
+    App app;
+    MainWindow w;
+    auto* canvas = w.findChild<Canvas*>();
+    const auto actions = w.findChildren<QAction*>();
+    for (const auto& [text, field, undoText] : {std::tuple{"S&tereo Labels", &Document::showStereo, "Show Stereo Labels"},
+                                                std::tuple{"Atom &Numbers", &Document::showAtomNumbers, "Show atom numbers"},
+                                                std::tuple{"Predicted N&MR Shifts", &Document::showShifts, "Show predicted NMR shifts"},
+                                                std::tuple{"&Aromatic Circles", &Document::aromaticCircles, "Aromatic circles"}}) {
+        CAPTURE(text);
+        const auto it = std::find_if(actions.begin(), actions.end(), [&, text = text](QAction* a) { return a->text() == text; });
+        REQUIRE(it != actions.end());
+        const Document before = canvas->document();
+        Document expected = before;
+        expected.*field = true;
+        (*it)->trigger();
+        CHECK(canvas->document() == expected);
+        auto* stack = w.findChild<QUndoGroup*>()->activeStack();
+        CHECK(stack->undoText() == undoText);
+        stack->undo();
+        CHECK(canvas->document() == before);
+        CHECK_FALSE((*it)->isChecked());  // the menu follows the undo
+    }
+}
 
 TEST_CASE("stoichiometry calculates mmol, mg and liquid volumes and copies a table (#486)") {
     App app;
