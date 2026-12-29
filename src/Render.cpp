@@ -197,7 +197,6 @@ static QString reversedLabel(const QString& s) {
     return r.value(s, s);
 }
 
-// Abbreviation centred on its attaching letter (the first, or the last when written from the right).
 struct ChargeShape {
     QPainterPath glyph;
     QRectF circle;
@@ -706,7 +705,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
             if (ok) { ends[end][0] = result[0]; ends[end][1] = result[1]; mitred[end] = true; }
         }
     }
-    // Bold styles the main line, Dashed, Partial and DoubleDashed the other one (or the only one).
+    // Bold styles the main line, Dashed and Partial the other one (or the only one), DoubleDashed every line.
     const QPen pen = p.pen();
     auto line = [&](QPointF x, QPointF y, bool main, double least = 0) {  // no piece shorter than least
         QPen q = pen;
@@ -773,8 +772,7 @@ static void drawBond(QPainter& p, const Document& doc, const Bond& b, const Draw
     } else if (b.order == 4) {
         for (double side : {-1.5, -0.5, 0.5, 1.5}) line(a + n * (gap * side), e + n * (gap * side), true);
     } else {
-        // Offset the second line toward the side where the neighbours are
-        // (inside the ring); centre it for terminal bonds like C=O.
+        // The second line goes to one side, or the two are centred on the bond (doubleBondSide).
         const int side = doubleBondSide(doc, b, at);
         if (side == 0) {
             QPointF o = n * gap / 2;
@@ -940,14 +938,14 @@ static QPointF pointBack(const std::vector<QPointF>& pts, double by) {
     return pts.front();
 }
 
-// Filled head at `tip` pointing along `dir`; `sides` +1/-1 for a half head (one barb, and no
-// sliver back along the shaft).
 // Heads are solid even on a dashed arrow.
 static QPen solid(QPen pen) {
     pen.setStyle(Qt::SolidLine);
     return pen;
 }
 
+// Filled head at `tip` pointing along `dir`; `sides` +1/-1 for a half head (one barb, and no
+// sliver back along the shaft).
 static void drawHead(QPainter& p, QPointF tip, QPointF dir, int sides, double size) {
     const double length = kHeadLength * size, width = kHeadWidth * size;
     QPointF d = unit(dir), n = perp(d), base = tip - d * length, notch = tip - d * (length * 0.8);
@@ -1038,8 +1036,7 @@ static void drawArrow(QPainter& p, const Arrow& a, const DrawingStyle& st) {
         p.drawPolyline(QPolygonF{back + n * (headWidth + kEquilibriumGap), a.to, back - n * (headWidth + kEquilibriumGap)});
         return;
     }
-    // Heads follow the tangent at each end; the shaft stops inside them so it
-    // doesn't poke through the tip.
+    // The shaft stops inside the heads so it doesn't poke through the tip.
     // A head is aimed along the chord it covers, not the tangent at the tip: on a tight curve the
     // tangent turns the head off the shaft, which then leaves through one barb.
     std::vector<QPointF> pts = arrowPoints(a);
@@ -1642,7 +1639,7 @@ static std::pair<QRectF, double> exportFrame(const Document& doc, const ExportOp
     return {outputBounds(doc).adjusted(-m, -m, m, m), s};
 }
 
-// Paints the frame at `s` output units per point, background first.
+// Paints the frame at `perPoint` output units per point, background first.
 static void paintFrame(QPainter& p, const Document& doc, const ExportOptions& o, double perPoint) {
     const auto [r, s] = exportFrame(doc, o);
     p.scale(s * perPoint, s * perPoint);

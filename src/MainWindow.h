@@ -65,7 +65,7 @@ public:
     void autosave();  // writes unsaved changes to autosavePath() (every minute)
     static QString autosavePath();
     QStringList recentFiles() const;
-    void showPreferences();  // theme, default style, export resolution and background
+    void showPreferences();
     // Interface languages: those with a translation built in (:/i18n/penzene_<code>.qm), and
     // installing one (empty: the system's language; "en": none, the source strings).
     static QStringList languages();

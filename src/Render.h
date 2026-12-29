@@ -1,6 +1,6 @@
 #pragma once
 // Drawing a Document: styles, themes, painting and export. No widgets, so the
-// command line and (later) the Python API render exactly like the app.
+// command line and the Python API render exactly like the app.
 #include "Document.h"
 
 #include <QColor>
@@ -100,14 +100,14 @@ bool exportDocument(const Document& doc, const QString& path, const ExportOption
 // Replaces the file at `path` only once all of `data` is written.
 bool writeWhole(const QString& path, const QByteArray& data);
 QImage renderImage(const Document& doc, const ExportOptions& options = {});
-QStringList nmrshiftdbNotice();
+QStringList nmrshiftdbNotice();  // the lines nmrshiftdb2's licence asks for wherever predicted shifts are shown
 // A spectrum's legend (the molecule) in a top corner of `plot`, and how far to shrink every stick so that
 // none, nor `clear` above it, reaches the legend. Sticks are (x, height as a fraction of the plot's).
 struct Legend {
     QRectF rect;
     double scale = 1;
 };
-Legend placeLegend(const QRectF& plot, QSizeF size, const std::vector<QPointF>& sticks, double clear);  // the lines nmrshiftdb2's licence asks for wherever predicted shifts are shown
+Legend placeLegend(const QRectF& plot, QSizeF size, const std::vector<QPointF>& sticks, double clear);
 // A spectrum's trace as polylines, broken at each NaN height. Of the consecutive points sharing a pixel column (x
 // in device pixels) only the first, lowest, highest and last are kept: all the column shows.
 std::vector<std::vector<QPointF>> thinTrace(const std::vector<QPointF>& points);

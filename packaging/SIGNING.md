@@ -78,7 +78,6 @@ older one, or a CA offering one). Otherwise:
   replace the two "Sign" steps with `azure/trusted-signing-action`, authenticated with an
   Azure app registration (secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
   `AZURE_CLIENT_SECRET`, plus the account's endpoint, account name and certificate profile).
-  Not implemented here; say so if this is the route taken.
 - **SignPath.io**: free for open-source projects that qualify, signing through their service.
 - **OV/EV certificate from a CA** on a cloud HSM (e.g. DigiCert KeyLocker, SSL.com eSigner):
   roughly US$200–600 a year, each with its own signing tool in place of `signtool /f`.

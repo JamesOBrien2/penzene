@@ -232,8 +232,6 @@ Document expanded(const Document& doc, std::vector<int>* owner) {
     return out;
 }
 
-// Abbreviations are expanded first (unless `expand` is false, for layout);
-// atom i of `doc` is atom i of the mol.
 // Projections read as the wedge drawings they stand for, for chemistry only:
 // - Fischer: an atom whose four drawn bonds go straight up, down, left and right,
 //   none wedged: the horizontal ones come toward the viewer.
@@ -432,6 +430,8 @@ static std::set<int> etaCarbanions(const Document& doc) {
     return out;
 }
 
+// Abbreviations are expanded first (unless `expand` is false, for layout);
+// atom i of `doc` is atom i of the mol.
 static std::unique_ptr<RWMol> drawingMol(const Document& in, bool expand = true, std::vector<int>* owner = nullptr) {
     const Document doc = projectionsAsWedges(expand ? expanded(in, owner) : in);
     auto mol = std::make_unique<RWMol>();
@@ -1225,7 +1225,6 @@ struct LabelNode {
     int group = -1;
 };
 
-// The colours the file gives atoms and bonds, by node position: RDKit reads none of them.
 // What the file marks on atoms and bonds that RDKit's reading drops, by position.
 struct FileMarks {
     std::vector<std::pair<QPointF, QColor>> atoms;
@@ -1239,7 +1238,7 @@ struct FileMarks {
 
 // Arrows, free text and label nodes from the CDXML itself; RDKit only reads the
 // molecules. Returns the label nodes and how many bonds each node id has.
-// Plain lines, brackets, shapes and binary .cdx graphics are skipped.
+// Brackets are skipped.
 static std::vector<LabelNode> chemDrawGraphics(const QByteArray& xml, Document& doc, QHash<int, int>& bondCount,
                                                std::vector<QPointF>& lonePairs, FileMarks& inks) {
     QXmlStreamReader r(xml);
@@ -2099,8 +2098,8 @@ std::optional<Document> readFile(const QString& path, QStringList* leftOut) {
 }
 
 // CDXML in physical points, y down; BondLength lets readers recover our model units.
-// Abbreviations are written expanded, free-text labels as generic
-// nicknames; ChemDraw's own Fragment/Nickname nodes would keep "OMe" as a label.
+// Abbreviations are written as ChemDraw nicknames over their drawn-out group (#333), other free-text
+// labels as generic nicknames.
 QByteArray toCdxml(const Document& doc) {
     QByteArray out;
     QXmlStreamWriter w(&out);

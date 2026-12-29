@@ -147,8 +147,6 @@ int bestToward(int count, QPointF dir, double minDot, F vectorOf) {
 
 }  // namespace
 
-// ---------------------------------------------------------------- canvas
-
 // How screen readers hear the drawing's parts: "O3", "atom O3, 2 bonds", "double bond, C1 to O3".
 static QString atomName(const Document& doc, int i) {
     const Atom& a = doc.atoms[i];
@@ -944,7 +942,8 @@ void Canvas::addDraggedRing(Document& doc) const {
     else addRing(doc, polygon(pressPos_ + snapped(pressPos_, curPos_, 15) * circumradius(n), pressPos_, n), aromatic);
 }
 
-// The arrow being dragged out: straight ones snap to 15°, curved ones bow left.
+// The arrow being dragged out: straight ones snap to 15°, curved ones bow left, or
+// away from the structure they rest on.
 Arrow Canvas::draggedArrow() const {
     Arrow a{pressPos_, curPos_, arrowKind_};
     a.dashed = arrowDashed_, a.crossed = arrowCrossed_;
@@ -1144,7 +1143,7 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
         drag_ = Drag::Arrow;
         if (isOrbital(arrowKind_) && pressAtom_ >= 0) pressPos_ = curPos_ = doc_.atoms[pressAtom_].pos;  // centred on the atom
         break;
-    case Tool::Ring:  // a click adds the chosen ring; a drag sizes one
+    case Tool::Ring:  // a click adds the chosen ring; a drag orients it, with Ctrl sizes it
         drag_ = Drag::Ring;
         break;
     default:

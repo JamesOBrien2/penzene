@@ -895,7 +895,6 @@ void MainWindow::buildWelcome() {
     paintExamples();
 }
 
-// The examples' previews in the theme's ink (again after a theme change).
 // A drawing as an icon in the interface's ink, so it reads on light and dark panels alike.
 static QIcon drawingIcon(const Document& doc, QSize size, QColor ink, qreal ratio) {
     QImage img(size * ratio, QImage::Format_ARGB32_Premultiplied);
@@ -913,6 +912,7 @@ static QIcon drawingIcon(const Document& doc, QSize size, QColor ink, qreal rati
     return QIcon(QPixmap::fromImage(img));
 }
 
+// The examples' previews in the theme's ink (again after a theme change).
 void MainWindow::paintExamples() {
     const QColor ink = palette().color(QPalette::WindowText);
     for (auto& [button, doc] : welcomeExamples_)
@@ -2095,8 +2095,6 @@ private:
     QColor colour_;
 };
 
-// Periodic table: main block by group and period, lanthanides and actinides
-// underneath. Organic elements are bold, since they're the ones drawn most.
 // A drop-down of colour swatches plus "Custom…", for the colour and ring fill tools.
 // The current colour's swatch is shown pressed; `names` label the swatches.
 static QMenu* colourMenu(QWidget* parent, const QList<QColor>& presets, std::function<QColor()> current,
@@ -2158,6 +2156,8 @@ struct GridArrows : QObject {
 
 }  // namespace
 
+// Periodic table: main block by group and period, lanthanides and actinides
+// underneath. Organic elements are bold, since they're the ones drawn most.
 static QWidget* periodicTable(const std::function<void(int)>& picked) {
     auto* w = new QWidget;
     auto* grid = new QGridLayout(w);
@@ -2725,8 +2725,8 @@ void MainWindow::buildTools() {
     });
 }
 
-// "System" follows the OS; the others force light or dark, and Catppuccin
-// also recolours the UI. Canvas colours always come from the theme.
+// "System" follows the OS; the others force light or dark. The
+// interface and the canvas both take the theme's colours.
 void MainWindow::applyTheme(const QString& name) {
     const Theme& chosen = theme(name);
     // First: the change of scheme below can call back here, which reads it to see if the theme follows the OS.

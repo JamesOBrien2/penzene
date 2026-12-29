@@ -32,7 +32,7 @@ test = { cmd = "ctest --test-dir build --output-on-failure -j4", depends-on = ["
 # The documentation's screenshots, light and dark, into docs/_static.
 screenshots = { cmd = "build/bin/penzene_tests \"main window screenshots\"", env = { PENZENE_SCREENSHOTS = "docs/_static" }, depends-on = ["build"] }
 
-# The Python wheel, built against this environment's RDKit and Qt (not yet self-contained, see #77).
+# The Python wheel, built against this environment's RDKit and Qt; wheels.yml makes it self-contained.
 wheel = "python -m pip wheel . --no-build-isolation --no-deps -w dist"
 
 # Type stubs for the Python module, from its docstrings (tests/test_python.py checks they're current).

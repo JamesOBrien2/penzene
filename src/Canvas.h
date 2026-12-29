@@ -91,7 +91,7 @@ public:
     void setCompoundStart(edit::CompoundCount from) { compoundStart_ = std::move(from); }  // the pages before's numbers (#569)
     void insert(Document fragment, const QString& text);  // centred in view, selected
     void selectAll();
-    void joinSelection();  // a bond between the two selected atoms, when they are in different fragments
+    void joinSelection();  // a bond between two selected atoms, or an η bond from a metal to a run of them, in different fragments
     void rotateSelection(double degrees);
     // The round handle above the selection box that turns it (Shift: 15° steps; Ctrl: square to
     // the page or 45° from it).
@@ -138,7 +138,7 @@ public:
     ArrowKind arrowKind() const { return arrowKind_; }
     bool hasSelection() const { return !selectedAtoms_.isEmpty() || !selectedArrows_.isEmpty() || !selectedTexts_.isEmpty(); }
     void setElement(int z) { element_ = z; }
-    // The Bond tool's order and style (None, Interaction or Partial).
+    // The Bond tool's order and style.
     void setBondOrder(int order, BondStereo style = BondStereo::None) { bondOrder_ = order, bondStyle_ = style; }
     void setRing(int size, bool aromatic) { ringSize_ = size, ringAromatic_ = aromatic; }
     void setArrow(ArrowKind kind, bool curved, bool dashed = false, OrbitalLook look = OrbitalLook::Outline,
@@ -168,9 +168,9 @@ public:
     std::optional<QPointF> nextPlace() const;
     void addArrowAfter();
     void addTextAfter();
-    void numberCompounds();
+    void numberCompounds();  // a bold number under each selected molecule (or every one) that has none (#504)
     void groupSelection();    // the selected objects, whole molecules, act as one from now on (#410)
-    void ungroupSelection();  // the groups the selection touches split up  // a bold number under each selected molecule (or every one) that has none (#504)
+    void ungroupSelection();  // the groups the selection touches split up
 
 signals:
     void textEditingChanged();

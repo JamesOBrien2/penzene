@@ -1520,7 +1520,7 @@ TEST_CASE("curved arrows are circular arcs, exact past 180 degrees (#86)") {
     CHECK(std::abs(r.top() + 30) < 0.2);          // the arc's midpoint sits 30 above the chord
     CHECK(r.left() < -1.4);                          // and it bulges past both ends
     CHECK(r.right() > 41.4);
-    // A small bend still matches the old midpoint.
+    // A small bend: the midpoint sits 8 above the chord.
     QPointF mid = arrowPath({{0, 0}, {40, 0}, ArrowKind::Reaction, 8}).pointAtPercent(0.5);
     CHECK(std::abs(mid.y() + 8) < 0.2);
 }
@@ -2650,7 +2650,7 @@ TEST_CASE("x and r label an atom X and R; free-text labels keep unspecified chem
     CHECK(edit::applyLabel(d, 1, "OMe", true));  // real groups still win
     CHECK(d.atoms[1].z == 8);
 
-    // With no hotspot, x is still the bond tool; on a bond, r still places the double bond.
+    // On a bond, r still places the double bond.
     Document e = *chem::fromSmiles("C=C");
     CHECK(edit::hotkey(e, {-1, 0}, "r").valid());
     CHECK(e.atoms[0].label.isEmpty());
@@ -4165,7 +4165,7 @@ TEST_CASE("White and teal theme; tools on a rail whose groups open beside it (#2
     // Properties and Templates are in the View menu, not the palette.
     CHECK(w.findChild<QDockWidget*>("properties"));
     CHECK(w.findChild<QDockWidget*>("templates"));
-    CHECK(w.findChildren<QFrame*>("panelCard").size() == 5);  // Properties, Templates, Mass Spec, NMR
+    CHECK(w.findChildren<QFrame*>("panelCard").size() == 5);  // Properties, Templates, Mass Spec, NMR, Stoichiometry
     for (auto* f : w.findChildren<QFrame*>("toolFlyout"))
         for (auto* b : f->findChildren<QToolButton*>()) CHECK(b->toolButtonStyle() != Qt::ToolButtonTextOnly);
 }
