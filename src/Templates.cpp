@@ -247,7 +247,7 @@ static QString userDir() { return QStandardPaths::writableLocation(QStandardPath
 
 std::vector<std::pair<QString, Document>> userTemplates() {
     std::vector<std::pair<QString, Document>> out;
-    for (const QFileInfo& f : QDir(userDir()).entryInfoList({"*.penz"}, QDir::Files, QDir::Name)) {
+    for (const QFileInfo& f : QDir(userDir()).entryInfoList({"*.penz"}, QDir::Files | QDir::Hidden, QDir::Name)) {  // a name may start with a dot
         QFile file(f.filePath());
         if (!file.open(QIODevice::ReadOnly)) continue;
         if (auto doc = Document::fromJson(file.readAll()); doc && !doc->empty()) out.push_back({f.completeBaseName(), *doc});

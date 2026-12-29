@@ -589,6 +589,9 @@ static Document blankDocument() {  // in the style Preferences sets for new docu
     return blank;
 }
 
+// A name as a menu or tab shows it: a lone & would underline the next letter instead.
+static QString menuText(QString name) { return name.replace('&', "&&"); }
+
 MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, this)) {
 #ifdef Q_OS_MACOS
     // Registers itself with Qt, once. Qt deletes its converters when QApplication goes, so this
@@ -625,7 +628,7 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     pageTabs_->setDrawBase(false);
     pageTabs_->setMovable(true);
     pageTabs_->setContextMenuPolicy(Qt::CustomContextMenu);
-    pageTabs_->addTab(pages_[0].name);
+    pageTabs_->addTab(menuText(pages_[0].name));
     auto* addPageButton = new QToolButton;
     addPageButton->setObjectName("addPage");
     addPageButton->setText("+");
@@ -752,11 +755,10 @@ MainWindow::MainWindow() : undo_(newHistory(this)), canvas_(new Canvas(undo_, th
     connect(exportPattern, &QPushButton::clicked, this, [this] {
         if (spectrum_->peaks.empty()) return;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export Isotope Pattern"), "isotope-pattern.csv", tr("CSV (*.csv)"));
-        QFile f(path);
-        if (path.isEmpty() || !f.open(QIODevice::WriteOnly | QIODevice::Text)) return;
-        QTextStream out(&f);
-        out << "mz,intensity\n";
-        for (const auto& k : spectrum_->peaks) out << QString::number(k.mz, 'f', 4) << ',' << QString::number(k.intensity, 'f', 2) << '\n';
+        if (path.isEmpty()) return;
+        QString csv = "mz,intensity\n";
+        for (const auto& k : spectrum_->peaks) csv += QString::number(k.mz, 'f', 4) + ',' + QString::number(k.intensity, 'f', 2) + '\n';
+        if (!writeWhole(path, csv.toUtf8())) QMessageBox::warning(this, tr("Export Isotope Pattern"), tr("Cannot write %1").arg(path));
     });
     massButtons->addWidget(copyHrms);
     massButtons->addWidget(exportPattern);
@@ -1181,7 +1183,7 @@ void MainWindow::setPages(const std::vector<Sheet>& sheets) {
     {
         QSignalBlocker quiet(pageTabs_);
         while (pageTabs_->count()) pageTabs_->removeTab(0);
-        for (const auto& p : pages_) pageTabs_->addTab(p.name);
+        for (const auto& p : pages_) pageTabs_->addTab(menuText(p.name));
         pageTabs_->setCurrentIndex(0);
     }
     canvas_->setSelection({});  // the old drawing's indices mean nothing in this one
@@ -1231,7 +1233,7 @@ void MainWindow::addPage() {
     pages_.push_back({tr("Page %1").arg(n), blankDocument(), undo});
     {
         QSignalBlocker quiet(pageTabs_);
-        pageTabs_->addTab(pages_.back().name);
+        pageTabs_->addTab(menuText(pages_.back().name));
     }
     pagesEdited_ = true;
     showPage(int(pages_.size()) - 1);
@@ -1245,7 +1247,7 @@ void MainWindow::renamePage(int i) {
                                                pages_[i].name, &ok).trimmed();
     if (!ok || name.isEmpty() || name == pages_[i].name) return;
     pages_[i].name = name;
-    pageTabs_->setTabText(i, name);
+    pageTabs_->setTabText(i, menuText(name));
     pagesEdited_ = true;
     updateTitle();
 }
@@ -1474,8 +1476,11 @@ bool MainWindow::saveAs() {
             QMessageBox::question(this, tr("Save As"), tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes)
             return false;
     }
+    const bool before = penz1_;
     penz1_ = filter == penz1;  // Save keeps writing what Save As chose
-    return saveTo(path, filter == v3000);
+    if (saveTo(path, filter == v3000)) return true;
+    penz1_ = before;  // the file still open is as it was
+    return false;
 }
 
 bool MainWindow::maybeSave() {
@@ -1782,10 +1787,15 @@ void MainWindow::maybeCheckForUpdates() {
 }
 
 void MainWindow::print() {
+    const Document doc = canvas_->selectedSubset();
+    if (doc.empty()) {
+        QMessageBox::warning(this, tr("Print"), tr("Nothing to print."));
+        return;
+    }
     QPrinter printer(QPrinter::HighResolution);
     QPrintDialog dialog(&printer, this);
-    if (dialog.exec() == QDialog::Accepted && !printDocument(printer, canvas_->selectedSubset()))
-        QMessageBox::warning(this, tr("Print"), tr("Nothing to print."));
+    if (dialog.exec() == QDialog::Accepted && !printDocument(printer, doc))
+        QMessageBox::warning(this, tr("Print"), tr("The drawing could not be printed. Check the printer, or the file it prints to."));
 }
 
 bool MainWindow::confirmStructure(const Document& doc, const QString& title, const QString& proceed) {
@@ -2588,8 +2598,7 @@ void MainWindow::buildTools() {
                                   [=, this](QColor c) {
                                       *colour = c;
                                       canvas_->setColour(c);
-                                      canvas_->setTool(T::Colour);
-                                      colourTool->setChecked(true);
+                                      colourTool->trigger();  // the rail marks its group too
                                       colourTool->setIcon(colourIcon());
                                   },
                                   {tr("Carbon"), tr("Nitrogen"), tr("Oxygen"), tr("Sulfur"), tr("Phosphorus"),
@@ -2664,8 +2673,7 @@ void MainWindow::buildTools() {
                                   [=, this](QColor c) {
                                       *fill = c;
                                       canvas_->setFillColor(c);
-                                      canvas_->setTool(T::Fill);
-                                      fillTool->setChecked(true);
+                                      fillTool->trigger();
                                       fillTool->setIcon(fillIcon());
                                   },
                                   {tr("Blue"), tr("Rose"), tr("Green"), tr("Amber"), tr("Lavender"), tr("Pink"),
@@ -2718,8 +2726,7 @@ void MainWindow::buildTools() {
         *element = QString::fromStdString(chem::symbol(z));
         QSettings().setValue("element", *element);
         canvas_->setElement(z);
-        canvas_->setTool(T::Atom);
-        atom->setChecked(true);
+        atom->trigger();
         atom->setIcon(atomIcon());
         menu->close();
     }));
@@ -2810,6 +2817,8 @@ void MainWindow::buildTools() {
 // also recolours the UI. Canvas colours always come from the theme.
 void MainWindow::applyTheme(const QString& name) {
     const Theme& chosen = theme(name);
+    // First: the change of scheme below can call back here, which reads it to see if the theme follows the OS.
+    QSettings().setValue("theme", chosen.name);
     auto* hints = QGuiApplication::styleHints();
     hints->setColorScheme(chosen.name == "System" ? Qt::ColorScheme::Unknown
                           : chosen.dark           ? Qt::ColorScheme::Dark
@@ -2839,15 +2848,13 @@ void MainWindow::applyTheme(const QString& name) {
     for (auto& [action, make] : icons_) action->setIcon(make());
     paintExamples();
     if (templates_->topLevelItemCount()) fillTemplates();  // repaint the thumbnails in the new ink
-    QSettings().setValue("theme", chosen.name);
 }
 
 void MainWindow::refreshThemeMenu() {
     themeMenu_->clear();
     const QString current = theme(QSettings().value("theme", "System").toString()).name;
     for (const auto& t : themes()) {
-        QString label = t.name;
-        auto* a = themeMenu_->addAction(label.replace('&', "&&"), this, [this, n = t.name] { applyTheme(n); });
+        auto* a = themeMenu_->addAction(menuText(t.name), this, [this, n = t.name] { applyTheme(n); });
         a->setData(t.name);
         a->setCheckable(true);
         a->setChecked(t.name == current);
@@ -2917,7 +2924,7 @@ void MainWindow::buildMenus() {
     connect(recent, &QMenu::aboutToShow, this, [this, recent] {
         recent->clear();
         for (const QString& p : recentFiles())
-            recent->addAction(QFileInfo(p).fileName(), this, [this, p] {
+            recent->addAction(menuText(QFileInfo(p).fileName()), this, [this, p] {
                 if (maybeSave()) openFile(p);
             })->setToolTip(p);
         if (recent->isEmpty()) recent->addAction(tr("No recent files"))->setEnabled(false);
@@ -2950,17 +2957,21 @@ void MainWindow::buildMenus() {
     });
     edit->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::copy);
     auto* copyAs = edit->addMenu(tr("Copy A&s"));
-    copyAs->addAction(tr("&SMILES"), QKeySequence(tr("Ctrl+Alt+C")), this, [this] {
-        QApplication::clipboard()->setText(QString::fromStdString(chem::toSmiles(canvas_->selectedSubset())));
+    auto copyLine = [this](const std::string& line) {
+        if (line.empty()) statusBar()->showMessage(tr("No valid structure to copy"), 4000);  // the clipboard kept
+        else QApplication::clipboard()->setText(QString::fromStdString(line));
+    };
+    copyAs->addAction(tr("&SMILES"), QKeySequence(tr("Ctrl+Alt+C")), this, [this, copyLine] {
+        copyLine(chem::toSmiles(canvas_->selectedSubset()));
     });
-    copyAs->addAction(tr("SMAR&TS"), this, [this] {
-        QApplication::clipboard()->setText(QString::fromStdString(chem::toSmarts(canvas_->selectedSubset())));
+    copyAs->addAction(tr("SMAR&TS"), this, [this, copyLine] {
+        copyLine(chem::toSmarts(canvas_->selectedSubset()));
     });
-    copyAs->addAction(tr("&InChI"), this, [this] {
-        QApplication::clipboard()->setText(QString::fromStdString(chem::toInchi(canvas_->selectedSubset())));
+    copyAs->addAction(tr("&InChI"), this, [this, copyLine] {
+        copyLine(chem::toInchi(canvas_->selectedSubset()));
     });
-    copyAs->addAction(tr("InChI&Key"), this, [this] {
-        QApplication::clipboard()->setText(QString::fromStdString(chem::toInchiKey(canvas_->selectedSubset())));
+    copyAs->addAction(tr("InChI&Key"), this, [this, copyLine] {
+        copyLine(chem::toInchiKey(canvas_->selectedSubset()));
     });
     copyAs->addAction(tr("&Reaction SMILES"), this, [this] {
         if (const auto steps = chem::reactionsOf(canvas_->selectedSubset()); !steps.empty()) {
@@ -3008,7 +3019,7 @@ void MainWindow::buildMenus() {
     connect(moveTo, &QMenu::aboutToShow, this, [=, this] {
         moveTo->clear();
         for (int i = 0; i < int(pages_.size()); ++i)
-            if (i != page_) moveTo->addAction(pages_[i].name, this, [=, this] { moveSelectionToPage(i); });
+            if (i != page_) moveTo->addAction(menuText(pages_[i].name), this, [=, this] { moveSelectionToPage(i); });
         if (moveTo->isEmpty()) moveTo->addAction(tr("(add a page first)"))->setEnabled(false);
     });
     page->addSeparator();
@@ -3159,7 +3170,8 @@ void MainWindow::buildMenus() {
         for (auto* action : styles->actions()) if (action->isSeparator()) { separator = action; break; }
         for (auto* action : styleGroup->actions()) { styleGroup->removeAction(action); styles->removeAction(action); delete action; }
         for (const auto& st : drawingStyles()) {
-            auto* act = styles->addAction(st.name);
+            auto* act = styles->addAction(menuText(st.name));
+            act->setData(st.name);
             if (separator) styles->insertAction(separator, act);
             act->setCheckable(true);
             styleGroup->addAction(act);
@@ -3173,7 +3185,7 @@ void MainWindow::buildMenus() {
     populateStyles();
     auto syncStyle = [this, styleGroup] {
         const QString current = documentStyle(canvas_->document()).name;
-        for (auto* act : styleGroup->actions()) act->setChecked(act->text() == current);
+        for (auto* act : styleGroup->actions()) act->setChecked(act->data().toString() == current);
     };
     connect(canvas_, &Canvas::documentChanged, this, syncStyle);
     syncStyle();
