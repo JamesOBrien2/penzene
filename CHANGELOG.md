@@ -6,6 +6,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Python's `write_library` reports a CSV row that stops short, and one that gives a carbon five bonds, instead of stopping or writing it, and keeps notes of several lines inside their data field.
+- Python's `add_bond` raises ValueError for two atoms already bonded, instead of doing nothing.
+- Python's `hotkeys` leaves a relabelled η-bond centre whole when a later key is refused.
 - SD files keep the records whose title starts with `#`, which were skipped as comments, and a .smi line's CXSMILES extension (`|&1:1|`) is read as part of the structure instead of its name.
 - RXN and RDF files keep a reaction's agents, on saving and on opening.
 - JCAMP-DX spectra with a packed line such as `0E0` are read right, instead of taking it for a number in scientific notation.

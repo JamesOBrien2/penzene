@@ -347,11 +347,14 @@ NB_MODULE(_penzene, m) {
                 const int n = int(d.atoms.size());
                 if (a < 0 || b < 0 || a >= n || b >= n || a == b) throw nb::index_error("no such atoms");
                 if (order < 1 || order > 4) throw nb::value_error("order must be 1, 2, 3 or 4");
+                if (d.bondBetween(a, b) >= 0)
+                    throw nb::value_error("the atoms are already bonded: change the bond with set_bond_order or set_bond_style");
                 edit::link(d, a, b, order, bondStyle(style, order));
             },
             "a"_a, "b"_a, "order"_a = 1, "style"_a = "none",
             "Bond atoms a and b (order 1, 2, 3 or 4), drawn in a style as set_bond_style takes it (since 2.1): "
-            "style='partial' closes a transition state's ring, which clean() lays out as a ring. (since 0.4)")
+            "style='partial' closes a transition state's ring, which clean() lays out as a ring. ValueError if they are "
+            "already bonded: set_bond_order and set_bond_style change a bond. (since 0.4)")
         .def(
             "add_eta_bond",
             [](PyDocument& self, int metal, std::vector<int> atoms, const std::string& style) {
@@ -627,9 +630,11 @@ NB_MODULE(_penzene, m) {
             [](const Document& d, const nb::dict& fragments) {
                 std::map<int, std::string> sites;
                 for (auto [key, value] : fragments) {
-                    const std::string k = nb::isinstance<nb::int_>(key) ? "R" + std::to_string(nb::cast<int>(key)) : nb::cast<std::string>(key);
-                    if (k.size() < 2 || k[0] != 'R' || !std::all_of(k.begin() + 1, k.end(), ::isdigit))
+                    const std::string k = (nb::isinstance<nb::int_>(key) ? "R" : "") + std::string(nb::str(key).c_str());
+                    if (k.size() < 2 || k.size() > 9 || k[0] != 'R' || !std::all_of(k.begin() + 1, k.end(), ::isdigit))
                         throw nb::value_error(("not an R site: " + k + " (use 1 or \"R1\")").c_str());
+                    if (!nb::isinstance<nb::str>(value))  // None, where a CSV row is short
+                        throw nb::value_error((k + ": not a fragment: " + nb::str(value).c_str()).c_str());
                     sites[std::stoi(k.substr(1))] = nb::cast<std::string>(value);
                 }
                 return chem::substitute(d, sites);  // std::invalid_argument arrives as ValueError
@@ -648,9 +653,9 @@ NB_MODULE(_penzene, m) {
                     throw nb::index_error("no such atom or bond");
                 for (QChar k : qs(keys)) {
                     h = edit::hotkey(d, h, QString(k));
+                    d.centreEtaPoints();  // after each: the keys before a refused one stay
                     if (!h.valid()) throw nb::value_error(("not a hotkey here: " + QString(k).toStdString()).c_str());
                 }
-                d.centreEtaPoints();
                 return std::make_tuple(h.atom, h.bond);
             },
             "atom"_a, "keys"_a, "bond"_a = nb::none(),

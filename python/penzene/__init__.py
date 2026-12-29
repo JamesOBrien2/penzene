@@ -30,6 +30,12 @@ def combinations(sites):
         yield dict(zip(keys, values))
 
 
+def _sdf_value(value):
+    """A blank line would end an SDF data field, and one starting $$$$ its record."""
+    lines = [line for line in ("" if value is None else str(value)).splitlines() if line.strip()]
+    return "\n".join(" " + line if line.startswith("$$$$") else line for line in lines)
+
+
 def write_library(scaffold, assignments, path):
     """write_library(scaffold: Document, assignments: Iterable[Mapping[str, str]], path: str) -> list[tuple[int, str]]
 
@@ -44,16 +50,17 @@ def write_library(scaffold, assignments, path):
         for row, assignment in enumerate(assignments, 1):
             sites = {k: v for k, v in assignment.items() if isinstance(k, int) or _re.fullmatch(r"R\d+", str(k))}
             try:
-                block = scaffold.substitute(sites).to_molblock()
+                filled = scaffold.substitute(sites)
             except ValueError as e:
                 failures.append((row, str(e)))
                 continue
-            if not block:
+            if not filled.formula:
                 failures.append((row, "not valid chemistry"))
                 continue
+            block = filled.to_molblock()
             out.write(block if block.endswith("\n") else block + "\n")
             for key, value in assignment.items():
                 key = f"R{key}" if isinstance(key, int) else key
-                out.write(f"> <{key}>\n{value}\n\n")
+                out.write(f"> <{' '.join(str(key).split())}>\n{_sdf_value(value)}\n\n")
             out.write("$$$$\n")
     return failures
