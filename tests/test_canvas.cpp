@@ -2087,6 +2087,11 @@ TEST_CASE("preferences: default style for new documents, export resolution and b
 
     actionNamed(w, "&New")->trigger();
     CHECK(canvas->document().style == "RSC");
+    {
+        MainWindow started;
+        CHECK(started.findChild<Canvas*>()->document().style == "RSC");
+        CHECK_FALSE(started.isWindowModified());
+    }
 
     // White background: the corner pixel of an export is opaque white, not clear.
     QTemporaryDir dir;
@@ -3067,6 +3072,20 @@ TEST_CASE("template library: built-ins insert, selections save as templates (#32
     REQUIRE(found.size() == 1);
     emit tree->itemClicked(found[0], 0);
     CHECK(chem::toSmiles(canvas->document()) == chem::toSmiles(*chem::fromSmiles("C[C@@H](C(=O)O)N")));
+
+    // A double-click inserts one, as a click does; so does Return.
+    const int one = int(canvas->document().atoms.size());
+    tree->scrollToItem(found[0]);
+    const QPoint at = tree->visualItemRect(found[0]).center();
+    auto* view = tree->viewport();
+    QTest::mouseClick(view, Qt::LeftButton, {}, at);
+    QMouseEvent twice(QEvent::MouseButtonDblClick, at, view->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+    QApplication::sendEvent(view, &twice);
+    QTest::mouseRelease(view, Qt::LeftButton, {}, at);
+    CHECK(int(canvas->document().atoms.size()) == 2 * one);
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_Return);
+    CHECK(int(canvas->document().atoms.size()) == 3 * one);
 
     REQUIRE(saveUserTemplate("My alanine", canvas->document()));
     const auto mine = userTemplates();
@@ -4911,6 +4930,7 @@ TEST_CASE("text: a formula's charge is a superscript, its counts stay subscripts
     CHECK(raised("NH4+", "NH"));  // the 4 counts hydrogens
     CHECK(lowered("NH4+", "NH"));
     CHECK(raised("SO4^2-", "SO"));
+    CHECK(box("^-1").bottom() < -0.2 * cap);  // an exponent: the 1 is raised with its sign
     CHECK(box("SO4^2-").width() < box("SO4^^2-").width());  // the ^ isn't drawn
     CHECK(raised("[Fe(CN)6]3-", "[Fe(CN)]"));
     CHECK(raised("Na+, Cl-", "Na, Cl"));

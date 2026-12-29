@@ -3660,6 +3660,32 @@ TEST_CASE("an eta bond leaves the bonds it is drawn to whole (#758)") {
     CHECK(lines(crossed) > whole + 1);
 }
 
+TEST_CASE("an abbreviation left of its bond is written from the other end") {
+    auto left = [](const char* label) {
+        Document d;
+        d.addAtom({0, 0}), d.addAtom({kBondLength, 0});
+        d.atoms[0].label = label;
+        d.bonds = {{0, 1}};
+        return renderPng(d);
+    };
+    for (auto [label, reversed] : {std::pair{"OMe", "MeO"}, {"OEt", "EtO"}, {"NMe2", "Me2N"}, {"NHBoc", "BocHN"}, {"SO3H", "HO3S"},
+                                   {"COOH", "HOOC"}, {"CH2OH", "HOH2C"}, {"MgBr", "BrMg"}, {"PPh3", "Ph3P"}}) {
+        INFO(label);
+        CHECK(QImage::fromData(left(label)) == QImage::fromData(left(reversed)));
+    }
+}
+
+TEST_CASE("a PDF keeps the drawing's size near a standard paper size") {
+    Document d;
+    d.addAtom({0, 0}), d.addAtom({73.5, 104.5});  // a few points off A10
+    d.bonds = {{0, 1}};
+    const QRegularExpressionMatch svg = QRegularExpression("viewBox=\"\\S+ \\S+ (\\S+) (\\S+)\"").match(QString::fromUtf8(renderSvg(d)));
+    const QRegularExpressionMatch pdf = QRegularExpression("/MediaBox \\[\\S+ \\S+ (\\S+) ([0-9.]+)").match(QString::fromLatin1(renderPdf(d)));
+    REQUIRE(svg.hasMatch());
+    REQUIRE(pdf.hasMatch());
+    for (int k : {1, 2}) CHECK(std::abs(pdf.captured(k).toDouble() - svg.captured(k).toDouble()) <= 1);
+}
+
 TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)") {
     auto curves = [](const Document& d) { return renderSvg(d).count("<path"); };
     // A chain bent one way, C=C-C or C=C-C=C and so on, with a metal in its open side.
@@ -3699,6 +3725,30 @@ TEST_CASE("an eta bond to a delocalised run draws a curve that it meets (#766)")
         CHECK(svgLines(held(ring, atoms)).size() == 7);
         CHECK(curves(held(ring, atoms)) == curves(ring) + 1);
     }
+
+    // Indene's six-membered ring, whichever of its bonds comes first.
+    for (const char* s : {"c12c(cccc1)CC=C2", "c12ccccc1CC=C2"}) {
+        INFO(s);
+        Document indene = *chem::fromSmiles(s);
+        indene.addAtom({0, 60}, 24);
+        CHECK(curves(held(indene, {0, 1, 2, 3, 4, 5})) == curves(indene) + 1);
+    }
+
+    // An aromatic circle in a tilted ring is tilted with it, under a metal or not.
+    ring.aromaticCircles = true;
+    Document plain = ring;
+    plain.atoms.pop_back();
+    plain.aromaticCircles = false;
+    Document circled = plain;
+    circled.aromaticCircles = true;
+    const auto top = [](const Document& d) {  // the highest ink on the ring's vertical axis: its upper bond
+        const QImage image = QImage::fromData(renderPng(d, {300, Qt::white}), "PNG");
+        int y = 0;
+        while (y < image.height() && image.pixelColor(image.width() / 2, y).lightness() > 128) ++y;
+        return y;
+    };
+    CHECK(top(circled) == top(plain));
+    CHECK(renderPng(circled) != renderPng(plain));
 
     Document allyl = held(chain(3), {0, 1, 2});  // CH2=CH-CH2, its symbols shown or not
     const auto formula = chem::properties(allyl)->formula;
