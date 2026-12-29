@@ -104,18 +104,14 @@ endif()
 qt_add_resources(penzene_ui "changelog" PREFIX "/" FILES CHANGELOG.md)  # What's New
 qt_add_resources(penzene_ui "licenses" PREFIX "/" FILES THIRD_PARTY_LICENSES.md)
 # The logo (window icon, What's New) and What's New's icons, with the widgets so tests see them too.
-file(GLOB whatsnew_icons RELATIVE ${CMAKE_SOURCE_DIR}/resources ${CMAKE_SOURCE_DIR}/resources/whatsnew/*.svg)
-list(TRANSFORM whatsnew_icons PREPEND resources/)
-file(GLOB ui_icons RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/resources/ui/*.svg)
-qt_add_resources(penzene_ui "art" PREFIX "/" BASE resources FILES resources/logo.svg ${whatsnew_icons} ${ui_icons})
+file(GLOB icons RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/resources/whatsnew/*.svg ${CMAKE_SOURCE_DIR}/resources/ui/*.svg)
+qt_add_resources(penzene_ui "art" PREFIX "/" BASE resources FILES resources/logo.svg ${icons})
 # Translations: each translations/penzene_<lang>.ts is compiled and embedded as :/i18n/penzene_<lang>.qm.
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
 file(GLOB penzene_ts CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/translations/penzene_*.ts)
-if(penzene_ts)
-    qt_add_lrelease(TS_FILES ${penzene_ts} LRELEASE_TARGET penzene_lrelease NO_GLOBAL_TARGET
-                    QM_OUTPUT_DIRECTORY i18n QM_FILES_OUTPUT_VARIABLE penzene_qm)
-    qt_add_resources(penzene_ui "i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${penzene_qm})
-endif()
+qt_add_lrelease(TS_FILES ${penzene_ts} LRELEASE_TARGET penzene_lrelease NO_GLOBAL_TARGET
+                QM_OUTPUT_DIRECTORY i18n QM_FILES_OUTPUT_VARIABLE penzene_qm)
+qt_add_resources(penzene_ui "i18n" PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${penzene_qm})
 # The build shown in the title bar: git describe tells builds between releases
 # apart (0.5.0-12-gabc1234; 0.6.0-dev-gabc1234 once bumped, before the tag);
 # a tagged or git-less build is just the version.

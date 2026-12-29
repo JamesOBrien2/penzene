@@ -10,7 +10,7 @@ of all six presets.
 
 Preferences sets the style for new documents.
 
-```{image} _static/tutorials/caffeine-figure.svg
+```{image} tutorials/files/office-caffeine.svg
 :alt: Caffeine in the RSC style with nitrogens in blue and oxygens in red
 ```
 

@@ -3,7 +3,7 @@
 Turn a structure into a figure that's ready for a journal: the journal's drawing style, colour where
 it helps, and an export at the size it will be printed.
 
-```{image} ../_static/tutorials/caffeine-figure.svg
+```{image} files/office-caffeine.svg
 :alt: Caffeine in the RSC style with nitrogens in blue and oxygens in red
 ```
 

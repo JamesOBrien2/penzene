@@ -12,13 +12,6 @@ c_stdlib_version:
     then: "2.17"
   - if: osx
     then: "11.0"
-c_compiler:
-  - if: linux
-    then: gcc
-  - if: osx
-    then: clang
-  - if: win
-    then: vs2022
 cxx_compiler:
   - if: linux
     then: gxx
