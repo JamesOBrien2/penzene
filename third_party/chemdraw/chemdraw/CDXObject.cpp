@@ -220,8 +220,7 @@ namespace
      */
     string RemoveIllegalXMLChars(const string& utf8Source)
     {
-      return utf8Source;
-      /* XXX We don't have IsLegalXML nor UTF8Iterator
+        // Modified for Penzene: the filter was commented out.
         string result;
         result.reserve(utf8Source.size());
 
@@ -236,7 +235,6 @@ namespace
         }
 
         return result;
-       */
     }
 }
 

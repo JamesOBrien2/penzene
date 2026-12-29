@@ -18,4 +18,6 @@ Changes for Penzene:
   `CoreChemistryAPI.h` (`DeleteAndNull` nulls the pointer), `CDXIO.cpp` (3-byte integers), `CDXIO.h` (strings
   of 64 KB and more), `CDXObject.cpp` (a nesting limit), `CDXSpectrum.cpp` (no data points), `CDXFontTable.cpp`
   (font names are escaped) and `CDXDocument.cpp` (a freed font table stayed listed).
+- `CDXObject.cpp` drops control characters XML can't hold, and `CDXUnicode.cpp` reads text of an unknown
+  character set as Windows-1252 on macOS too (both marked).
 - `cs_auto_buffer.h`: an include guard, so the library can be built several files at a time.

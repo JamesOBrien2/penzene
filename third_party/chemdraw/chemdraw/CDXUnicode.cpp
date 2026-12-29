@@ -441,6 +441,7 @@ static const map<CDXCharSet,CFStringEncoding>& CDXToCFEncodingMap()
         sEncodingMap[kCDXCharSetWin31EasternEuropean] = kCFStringEncodingWindowsLatin2;
         sEncodingMap[kCDXCharSetWin31Cyrillic] = kCFStringEncodingWindowsCyrillic;
         sEncodingMap[kCDXCharSetWin31Latin1] = kCFStringEncodingWindowsLatin1;
+        sEncodingMap[kCDXCharSetUnknown] = kCFStringEncodingWindowsLatin1;  // Modified for Penzene: as elsewhere, not Mac Roman
         sEncodingMap[kCDXCharSetWin31Greek] = kCFStringEncodingWindowsGreek;
         sEncodingMap[kCDXCharSetWin31Turkish] = kCFStringEncodingWindowsLatin5;
         sEncodingMap[kCDXCharSetHebrew] = kCFStringEncodingWindowsHebrew;

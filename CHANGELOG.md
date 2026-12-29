@@ -6,6 +6,9 @@ a bullet with a **bold title** is a highlight (with an optional `<!-- icon: name
 
 ## Unreleased
 
+- Saving to ChemDraw files and back keeps the charge and isotope of an atom shown with its own symbol, a dashed double bond on a page with a metal, a semicircular arrow's bend, and in .cdx a Japanese, Chinese or Cyrillic font. Equilibrium arrows get their proper spacing.
+- A carbon a ChemDraw file spells out (C, CH₃) is shown.
+- ChemDraw files without a BondLength open at the right size, and a control character in a .cdx text no longer makes the file unreadable. On macOS, old .cdx text of an unknown character set keeps its accented letters.
 - Clean keeps an η-bound metal's distance and direction from its ligands, instead of moving it closer each time until it sat on the ring.
 - Rotating an η complex in 3D keeps its ligands face-on to the metal, and a sandwich straight, instead of dropping the metal onto the ring.
 - Metal complexes read from SMILES or cleaned: chelates (en, dppe, oxalate, terpyridine, salen, porphyrin) close their rings at normal bond lengths instead of crossing them or stretching the metal's bonds up to 13 times, as those to an alkyl such as CC[Mg]Br were too.
